@@ -48,7 +48,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
             eye.transform.localPosition = Vector3.up * 1.6f;
             View = eye.AddComponent<Camera>();
             View.nearClipPlane = .05f;
-            View.farClipPlane = 600;
+            View.farClipPlane = 900;
             View.fieldOfView = 65;
             View.clearFlags = CameraClearFlags.SolidColor;
             View.backgroundColor = new Color(.57f, .76f, .89f);
@@ -152,11 +152,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 body.Move(movement * Time.deltaTime);
             }
 
-            Vector3 mcPos = DemoCoordinates.UnityToMcPos(transform.position);
-            if (mcPos.y < -70f || Mathf.Abs(mcPos.x) > 205f || Mathf.Abs(mcPos.z) > 205f)
-            {
-                ResetPose();
-            }
+            EnforceWorldBoundsAndRespawn();
 #endif
         }
 
@@ -187,9 +183,9 @@ namespace Code2Create.UnitySandbox.LocalDemo
         {
             var lookTarget = DemoCoordinates.Center(cell);
             var mcTargetPos = new Vector3(
-                Mathf.Clamp(cell.x + 0.5f, -198f, 198f),
+                Mathf.Clamp(cell.x + 0.5f, -398f, 398f),
                 Mathf.Max(63.04f, cell.y + 1.04f),
-                Mathf.Clamp(cell.z + 8.5f, -198f, 198f));
+                Mathf.Clamp(cell.z + 8.5f, -398f, 398f));
             WarpTo(DemoCoordinates.McToUnityPos(mcTargetPos), lookTarget);
         }
 
@@ -223,6 +219,28 @@ namespace Code2Create.UnitySandbox.LocalDemo
             if (body.isGrounded && verticalSpeed < 0) verticalSpeed = -2f;
             verticalSpeed += Physics.gravity.y * Time.deltaTime;
             body.Move(new Vector3(0, verticalSpeed, 0) * Time.deltaTime);
+            EnforceWorldBoundsAndRespawn();
+        }
+
+        internal void EnforceWorldBoundsAndRespawn()
+        {
+            if (body == null) return;
+            Vector3 mcPos = DemoCoordinates.UnityToMcPos(transform.position);
+            if (mcPos.y <= DemoCoordinates.RespawnVoidY)
+            {
+                ResetPose();
+                return;
+            }
+
+            float clampedX = Mathf.Clamp(mcPos.x, DemoCoordinates.PlayerMinX, DemoCoordinates.PlayerMaxX);
+            float clampedZ = Mathf.Clamp(mcPos.z, DemoCoordinates.PlayerMinZ, DemoCoordinates.PlayerMaxZ);
+            if (!Mathf.Approximately(clampedX, mcPos.x) || !Mathf.Approximately(clampedZ, mcPos.z))
+            {
+                bool wasEnabled = body.enabled;
+                body.enabled = false;
+                transform.position = DemoCoordinates.McToUnityPos(new Vector3(clampedX, mcPos.y, clampedZ));
+                body.enabled = wasEnabled;
+            }
         }
 
         internal void ResetPose()

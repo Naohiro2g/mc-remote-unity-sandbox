@@ -93,12 +93,25 @@ namespace Code2Create.UnitySandbox.World
         }
 
         /// <summary>
-        /// Creates a registry populated with the 10 basic Unity Sandbox blocks (human owner decision 2026-11-14).
+        /// The 16 canonical Minecraft dye color prefixes in standard dye order.
+        /// </summary>
+        public static readonly string[] DyeColors =
+        {
+            "white", "orange", "magenta", "light_blue",
+            "yellow", "lime", "pink", "gray",
+            "light_gray", "cyan", "purple", "blue",
+            "brown", "green", "red", "black"
+        };
+
+        /// <summary>
+        /// Creates a registry populated with the 86 supported Unity Sandbox blocks:
+        /// the original 10 basic blocks plus phase-1 palette blocks (concrete, wool, terracotta,
+        /// stained/tinted glass, ice variants, slime/honey, glowstone/shroomlight/froglights).
         /// Only minecraft:air is passable for world.getHeight (human owner decision 2026-11-16).
         /// </summary>
         public static SandboxBlockRegistry CreateBasic()
         {
-            return new SandboxBlockRegistry()
+            var registry = new SandboxBlockRegistry()
                 .Register(new BlockDefinition("minecraft:air", isPassable: true))
                 .Register(new BlockDefinition("minecraft:grass_block",
                     new BlockPropertyDefinition(
@@ -116,7 +129,41 @@ namespace Code2Create.UnitySandbox.World
                     new BlockPropertyDefinition(
                         "unstable",
                         new[] { BlockStateScalar.FromBoolean(false), BlockStateScalar.FromBoolean(true) },
-                        BlockStateScalar.FromBoolean(false))));
+                        BlockStateScalar.FromBoolean(false))))
+                .Register(new BlockDefinition("minecraft:terracotta"))
+                .Register(new BlockDefinition("minecraft:tinted_glass"))
+                .Register(new BlockDefinition("minecraft:ice"))
+                .Register(new BlockDefinition("minecraft:packed_ice"))
+                .Register(new BlockDefinition("minecraft:blue_ice"))
+                .Register(new BlockDefinition("minecraft:slime_block"))
+                .Register(new BlockDefinition("minecraft:honey_block"))
+                .Register(new BlockDefinition("minecraft:glowstone"))
+                .Register(new BlockDefinition("minecraft:shroomlight"));
+
+            foreach (string color in DyeColors)
+            {
+                registry
+                    .Register(new BlockDefinition($"minecraft:{color}_concrete"))
+                    .Register(new BlockDefinition($"minecraft:{color}_wool"))
+                    .Register(new BlockDefinition($"minecraft:{color}_terracotta"))
+                    .Register(new BlockDefinition($"minecraft:{color}_stained_glass"));
+            }
+
+            foreach (string froglight in new[] { "ochre_froglight", "verdant_froglight", "pearlescent_froglight" })
+            {
+                registry.Register(new BlockDefinition($"minecraft:{froglight}",
+                    new BlockPropertyDefinition(
+                        "axis",
+                        new[]
+                        {
+                            BlockStateScalar.FromString("x"),
+                            BlockStateScalar.FromString("y"),
+                            BlockStateScalar.FromString("z")
+                        },
+                        BlockStateScalar.FromString("y"))));
+            }
+
+            return registry;
         }
 
         public static bool IsCanonicalResourceId(string value)

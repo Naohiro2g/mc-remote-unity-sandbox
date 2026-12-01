@@ -111,7 +111,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 {
                     case 0: return "1:Columns";
                     case 1: return "2:Wall/Stair";
-                    case 2: return "3:10 Blocks";
+                    case 2: return "3:85 Blocks";
                     default: return "Origin(R)";
                 }
             }
@@ -120,7 +120,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
             {
                 case 0: return "1:列と柱";
                 case 1: return "2:壁・階段";
-                case 2: return "3:全10種";
+                case 2: return "3:全85種";
                 default: return "原点(R)";
             }
         }

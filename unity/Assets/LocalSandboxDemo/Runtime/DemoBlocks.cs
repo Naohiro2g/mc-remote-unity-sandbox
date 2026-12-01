@@ -48,11 +48,17 @@ namespace Code2Create.UnitySandbox.LocalDemo
             LastPlacedCell = null;
             revealedEggCenters.Clear();
 
-            // 1.21.11準拠の初期地形: y=59..-64 石、y=61..60 土、各区画[-48..48]のy=62は草（区画間はy=61の土を露出）
-            AddBoxInternal(new Vector3Int(-200, -64, -200), new Vector3Int(199, 59, 199), "minecraft:stone", false, false, true);
-            AddBoxInternal(new Vector3Int(-200, 60, -200), new Vector3Int(199, 61, 199), "minecraft:dirt", false, false, true);
+            // 1.21.11準拠の初期地形: y=59..-64 石、y=61..60 土、各区画[-48..48]のy=62は草（区画間と外周はy=61の土を露出）
+            AddBoxInternal(
+                new Vector3Int(DemoCoordinates.WorldMinX, -64, DemoCoordinates.WorldMinZ),
+                new Vector3Int(DemoCoordinates.WorldMaxX, 59, DemoCoordinates.WorldMaxZ),
+                "minecraft:stone", false, false, true);
+            AddBoxInternal(
+                new Vector3Int(DemoCoordinates.WorldMinX, 60, DemoCoordinates.WorldMinZ),
+                new Vector3Int(DemoCoordinates.WorldMaxX, 61, DemoCoordinates.WorldMaxZ),
+                "minecraft:dirt", false, false, true);
 
-            for (int plotIndex = 0; plotIndex < 9; plotIndex++)
+            for (int plotIndex = 0; plotIndex < DemoCoordinates.PlotCount; plotIndex++)
             {
                 var origin = DemoCoordinates.PlotOrigin(plotIndex);
                 var plotMin = new Vector3Int(origin.x - 48, 62, origin.z - 48);
@@ -172,7 +178,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
 
         private void RevealNearbyEasterEggs(Vector3Int cutMin, Vector3Int cutMax)
         {
-            for (int plotIndex = 0; plotIndex < 9; plotIndex++)
+            for (int plotIndex = 0; plotIndex < DemoCoordinates.PlotCount; plotIndex++)
             {
                 var origin = DemoCoordinates.PlotOrigin(plotIndex);
                 if (cutMax.x < origin.x - 4 || cutMin.x > origin.x + 4 ||

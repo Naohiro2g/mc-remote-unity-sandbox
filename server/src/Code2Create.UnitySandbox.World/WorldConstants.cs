@@ -17,7 +17,7 @@ namespace Code2Create.UnitySandbox.World
         public const string McVersion = "1.21.11";
         public const string DefaultDimension = "minecraft:overworld";
         public const string DefaultServerName = "mc-remote-unity-sandbox";
-        public const string DefaultServerVersion = "2400.0.0";
+        public const string DefaultServerVersion = "2400.1.0";
         public const int DefaultTcpPort = 25585;
         public const int DefaultBuildRange = 1000;
         public const int DefaultPairCodeTtlSeconds = 120;
@@ -35,13 +35,13 @@ namespace Code2Create.UnitySandbox.World
         public const double DefaultSpawnYaw = -180.0;
         public const double DefaultSpawnPitch = 8.0;
 
-        public const int MinX = -200;
-        public const int MaxX = 199;
-        public const int MinZ = -200;
-        public const int MaxZ = 199;
+        public const int MinX = -400;
+        public const int MaxX = 399;
+        public const int MinZ = -400;
+        public const int MaxZ = 399;
         public const double WorldBorderCenterX = 0.0;
         public const double WorldBorderCenterZ = 0.0;
-        public const double WorldBorderSize = 400.0;
+        public const double WorldBorderSize = 800.0;
 
         public const int YMin = -64;
         public const int YMax = 319;
@@ -51,12 +51,14 @@ namespace Code2Create.UnitySandbox.World
         public const int YSteveMin = -64;
         public const int YSteveMax = 320;
 
-        public const int PlotCount = 9;
+        public const int PlotGridSize = 5;
+        public const int PlotCount = 25;
         public const int PlotSize = 100;
         public const int PlotGrassHalfMin = -48;
         public const int PlotGrassHalfMax = 48;
-        public const int DefaultIntroPlotIndex = 8;
+        public const int DefaultIntroPlotIndex = 18;
         public static readonly Int3 DefaultIntroOrigin = new Int3(100, 0, 100);
+        public static readonly Int3 DefaultBuildOrigin = new Int3(200, 0, 200);
 
         /// <summary>
         /// Proposed default limit for a single world.setBlocks volume (32 * 32 * 32 = 32,768 cells),
@@ -68,11 +70,11 @@ namespace Code2Create.UnitySandbox.World
         {
             if (plotIndex < 0 || plotIndex >= PlotCount)
             {
-                throw new ArgumentOutOfRangeException(nameof(plotIndex), plotIndex, "Plot index must be between 0 and 8.");
+                throw new ArgumentOutOfRangeException(nameof(plotIndex), plotIndex, "Plot index must be between 0 and 24.");
             }
 
-            int col = plotIndex % 3 - 1;
-            int row = plotIndex / 3 - 1;
+            int col = plotIndex % PlotGridSize - 2;
+            int row = plotIndex / PlotGridSize - 2;
             return new Int3(col * PlotSize, 0, row * PlotSize);
         }
 
