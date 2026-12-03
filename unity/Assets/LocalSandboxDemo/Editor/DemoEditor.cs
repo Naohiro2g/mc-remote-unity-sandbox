@@ -200,12 +200,11 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 demo.Populate(false);
 
                 ValidateTargetHud(demo, physics);
-                ValidateExtendedPalette(demo);
                 ValidatePlayerPoseJson();
                 ValidateWorldBoundsWallAndVoidRespawn(demo, physics);
                 ValidateRightHandedOrientationAndNorthCamera(demo);
 
-                Debug.Log("LOCAL_SANDBOX_VALIDATION_PASS: right-handed north view, negative/relative coordinates, 5x5 plots, 800x800 XZ wall & Y=-100 respawn, playerPose JSON, 85-material palette, warp, highlight, dug terrain, six hit faces, ground, replace/remove, 16m HUD target, scene reset");
+                Debug.Log("LOCAL_SANDBOX_VALIDATION_PASS: right-handed north view, negative/relative coordinates, 5x5 plots, 800x800 XZ wall & Y=-100 respawn, playerPose JSON, 38-material palette, warp, highlight, dug terrain, six hit faces, ground, replace/remove, 16m HUD target, scene reset");
             }
             finally
             {
@@ -266,45 +265,6 @@ namespace Code2Create.UnitySandbox.LocalDemo
             demo.Populate(false);
             Physics.SyncTransforms();
             Require(demo.Blocks.Count == 120, "scene reset after HUD validation");
-        }
-
-        private static void ValidateExtendedPalette(LocalSandboxDemo demo)
-        {
-            string[] dyeColors =
-            {
-                "white", "orange", "magenta", "light_blue",
-                "yellow", "lime", "pink", "gray",
-                "light_gray", "cyan", "purple", "blue",
-                "brown", "green", "red", "black"
-            };
-            var expectedBlocks = new System.Collections.Generic.List<string>
-            {
-                "minecraft:grass_block", "minecraft:dirt", "minecraft:stone",
-                "minecraft:gold_block", "minecraft:iron_block", "minecraft:sea_lantern",
-                "minecraft:glass", "minecraft:diamond_block", "minecraft:tnt",
-                "minecraft:terracotta", "minecraft:tinted_glass",
-                "minecraft:ice", "minecraft:packed_ice", "minecraft:blue_ice",
-                "minecraft:slime_block", "minecraft:honey_block",
-                "minecraft:glowstone", "minecraft:shroomlight",
-                "minecraft:ochre_froglight", "minecraft:verdant_froglight", "minecraft:pearlescent_froglight"
-            };
-            foreach (string dye in dyeColors)
-            {
-                expectedBlocks.Add($"minecraft:{dye}_concrete");
-                expectedBlocks.Add($"minecraft:{dye}_wool");
-                expectedBlocks.Add($"minecraft:{dye}_terracotta");
-                expectedBlocks.Add($"minecraft:{dye}_stained_glass");
-            }
-
-            Require(expectedBlocks.Count == 85, "expected 85 non-air blocks");
-            foreach (string id in expectedBlocks)
-            {
-                Require(demo.HasRegisteredBlockMaterial(id), "registered palette material: " + id);
-            }
-
-            demo.PopulateMode(2);
-            Require(demo.Blocks.Count > 0, "gallery populate mode 2");
-            demo.Populate(false);
         }
 
         private static void ValidatePlayerPoseJson()

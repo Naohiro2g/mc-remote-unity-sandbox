@@ -69,6 +69,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
         private string layoutName = "材質比較：列と柱";
         private bool hudExpanded = true;
         private bool hudTargetMode;
+        private bool keybindsExpanded = true;
         private float lastQDownTime = -10f;
 #if UNITY_WEBGL && !UNITY_EDITOR
         private bool lastWebGlCaptureKeyboard = true;
@@ -304,44 +305,46 @@ namespace Code2Create.UnitySandbox.LocalDemo
 
             if (mode == 2)
             {
-                layoutName = "全85種ブロック見本（透明・コンクリート・ウール・テラコッタ・光源）";
-                PlaceGalleryCube(origin + new Vector3Int(-23, 0, -7), "minecraft:grass_block");
-                PlaceGalleryCube(origin + new Vector3Int(-23, 0, -3), "minecraft:grass_block", snowy: true);
-                PlaceGalleryCube(origin + new Vector3Int(-23, 0, 1), "minecraft:dirt");
-                PlaceGalleryCube(origin + new Vector3Int(-23, 0, 5), "minecraft:stone");
-
-                string[] translucentIds =
+                layoutName = "全38種ブロック見本（基本・透過特殊・レンガ7種・ウール16色）";
+                string[] basicIds =
                 {
-                    "minecraft:glass", "minecraft:tinted_glass",
+                    "minecraft:grass_block", "minecraft:dirt", "minecraft:stone",
+                    "minecraft:gold_block", "minecraft:iron_block", "minecraft:sea_lantern",
+                    "minecraft:glass", "minecraft:diamond_block", "minecraft:tnt"
+                };
+                for (int i = 0; i < basicIds.Length; i++)
+                {
+                    bool unstable = basicIds[i] == "minecraft:tnt";
+                    PlaceGalleryCube(origin + new Vector3Int(-14 + i * 3, 0, -6), basicIds[i], unstable: unstable);
+                }
+                PlaceGalleryCube(origin + new Vector3Int(13, 0, -6), "minecraft:grass_block", snowy: true);
+
+                string[] translucentAndSpecialIds =
+                {
+                    "minecraft:tinted_glass",
                     "minecraft:ice", "minecraft:packed_ice", "minecraft:blue_ice",
                     "minecraft:slime_block", "minecraft:honey_block"
                 };
-                for (int i = 0; i < translucentIds.Length; i++)
+                for (int i = 0; i < translucentAndSpecialIds.Length; i++)
                 {
-                    PlaceGalleryCube(origin + new Vector3Int(-13 + i * 4, 0, -7), translucentIds[i]);
+                    PlaceGalleryCube(origin + new Vector3Int(-10 + i * 4, 1, -2), translucentAndSpecialIds[i]);
                 }
 
-                PlaceGalleryCube(origin + new Vector3Int(-19, 3, 9), "minecraft:terracotta");
+                string[] brickIds =
+                {
+                    "minecraft:bricks", "minecraft:stone_bricks", "minecraft:deepslate_bricks",
+                    "minecraft:mud_bricks", "minecraft:quartz_bricks", "minecraft:prismarine_bricks",
+                    "minecraft:end_stone_bricks"
+                };
+                for (int i = 0; i < brickIds.Length; i++)
+                {
+                    PlaceGalleryCube(origin + new Vector3Int(-12 + i * 4, 2, 2), brickIds[i]);
+                }
+
                 for (int i = 0; i < GalleryDyeColors.Length; i++)
                 {
                     string dye = GalleryDyeColors[i];
-                    int xOff = -16 + i * 2;
-                    PlaceGalleryCube(origin + new Vector3Int(xOff, 0, -3), $"minecraft:{dye}_stained_glass");
-                    PlaceGalleryCube(origin + new Vector3Int(xOff, 1, 1), $"minecraft:{dye}_concrete");
-                    PlaceGalleryCube(origin + new Vector3Int(xOff, 2, 5), $"minecraft:{dye}_wool");
-                    PlaceGalleryCube(origin + new Vector3Int(xOff, 3, 9), $"minecraft:{dye}_terracotta");
-                }
-
-                string[] lightAndClassicIds =
-                {
-                    "minecraft:sea_lantern", "minecraft:glowstone", "minecraft:shroomlight",
-                    "minecraft:ochre_froglight", "minecraft:verdant_froglight", "minecraft:pearlescent_froglight",
-                    "minecraft:gold_block", "minecraft:iron_block", "minecraft:diamond_block", "minecraft:tnt"
-                };
-                for (int i = 0; i < lightAndClassicIds.Length; i++)
-                {
-                    bool unstable = lightAndClassicIds[i] == "minecraft:tnt";
-                    PlaceGalleryCube(origin + new Vector3Int(-15 + i * 3, 5, 13), lightAndClassicIds[i], unstable: unstable);
+                    PlaceGalleryCube(origin + new Vector3Int(-15 + i * 2, 3, 6), $"minecraft:{dye}_wool");
                 }
 
                 Physics.SyncTransforms();
@@ -926,8 +929,8 @@ namespace Code2Create.UnitySandbox.LocalDemo
             string modeHex = hudTargetMode ? "FFD166" : "B8E1FF";
             string targetLabel = DemoText.CoordTargetName(currentLang, hudTargetMode);
 
-            plainLine = $"[{targetLabel}] {absText} / {relText} / #{dirLabel}#";
-            richLine = $"<color=#{modeHex}>[{targetLabel}]</color> " +
+            plainLine = $"{targetLabel} {absText} / {relText} / #{dirLabel}#";
+            richLine = $"<color=#{modeHex}>{targetLabel}</color> " +
                        $"<color=#{absHex}>{absText}</color> <color=#B0B8C0>/</color> " +
                        $"<color=#{relHex}>{relText}</color> <color=#B0B8C0>/</color> " +
                        $"<color=#{markHex}>#</color><color=#{dirHex}>{dirLabel}</color><color=#{markHex}>#</color>";
@@ -1017,19 +1020,22 @@ namespace Code2Create.UnitySandbox.LocalDemo
             float margin = narrow ? 6f : 8f;
 
             // 左上：常時表示の大きめ太字等幅座標行＋（展開時のみ）詳細ステータス・操作ボタン
-            float topWidth = Mathf.Min(narrow ? 660f : 760f, Screen.width - margin * 2f);
+            float topWidth = Mathf.Min(narrow ? 690f : 800f, Screen.width - margin * 2f);
             float topHeight = hudExpanded ? (narrow ? 66f : 74f) : (narrow ? 38f : 44f);
             var topRect = new Rect(margin, margin, topWidth, topHeight);
 
-            // 左右下パネルはウィンドウ幅に関わらず高さを統一する（5x5区画パネル基準）
+            // 右下：下端固定でキーバインド説明を上へ折りたたみ、5×5区画ボタンの縦幅を拡大する
             float rightWidth = narrow ? 324f : 376f;
-            float bottomPanelHeight = hasOnlineSnapshot ? (narrow ? 228f : 252f) : (narrow ? 252f : 278f);
-            var rightRect = new Rect(Screen.width - rightWidth - margin, Screen.height - bottomPanelHeight - margin, rightWidth, bottomPanelHeight);
+            float plotBtnH = narrow ? 24f : 28f;
+            float keybindBlockH = narrow ? 74f : 80f;
+            float baseRightHeight = 5f * plotBtnH + (narrow ? 36f : 38f) + (hasOnlineSnapshot ? 0f : (narrow ? 28f : 30f));
+            float rightHeight = baseRightHeight + (keybindsExpanded ? keybindBlockH : 0f);
+            var rightRect = new Rect(Screen.width - rightWidth - margin, Screen.height - rightHeight - margin, rightWidth, rightHeight);
 
             float chatWidth = narrow
                 ? Mathf.Max(220f, Screen.width - rightWidth - margin * 3f)
                 : Mathf.Min(540f, Screen.width - rightWidth - margin * 3f);
-            float chatHeight = bottomPanelHeight;
+            float chatHeight = narrow ? 228f : 252f;
             var chatRect = new Rect(margin, Screen.height - chatHeight - margin, chatWidth, chatHeight);
             chatPanelRect = chatRect;
 
@@ -1110,7 +1116,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 hudRich,
                 coordTextStyle);
             GUILayout.FlexibleSpace();
-            if (GUILayout.Button(DemoText.TargetToggleButton(currentLang, hudTargetMode), buttonStyle, GUILayout.Width(narrow ? 72f : 82f)))
+            if (GUILayout.Button(DemoText.TargetToggleButton(currentLang, hudTargetMode), buttonStyle, GUILayout.Width(narrow ? 92f : 104f)))
             {
                 hudTargetMode = !hudTargetMode;
             }
@@ -1150,9 +1156,19 @@ namespace Code2Create.UnitySandbox.LocalDemo
 
             GUILayout.EndArea();
 
-            // 右下：区画5×5ワープ＋直前のブロックへ／配置発光切替＋キー操作案内
+            // 右下：キー操作案内（開閉可）＋区画5×5ワープ＋（オフライン見本）＋直前のブロックへ／発光切替／操作開閉（最下行下端をチャット下端と揃える）
             GUI.Box(rightRect, GUIContent.none, darkBoxStyle);
-            GUILayout.BeginArea(new Rect(rightRect.x + 6f, rightRect.y + 4f, rightRect.width - 12f, rightRect.height - 8f));
+            GUILayout.BeginArea(new Rect(rightRect.x + 6f, rightRect.y + 5f, rightRect.width - 12f, rightRect.height - 10f));
+            GUILayout.FlexibleSpace();
+
+            if (keybindsExpanded)
+            {
+                GUILayout.Label(DemoText.KeybindLine1(currentLang), smallTextStyle);
+                GUILayout.Label(DemoText.KeybindLine2(currentLang), smallTextStyle);
+                GUILayout.Label(DemoText.KeybindLine3(currentLang), smallTextStyle);
+                GUILayout.Label(DemoText.KeybindLine4(currentLang), smallTextStyle);
+                GUILayout.Space(4f);
+            }
 
             for (int row = 0; row < DemoCoordinates.PlotGridSize; row++)
             {
@@ -1160,25 +1176,13 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 for (int col = 0; col < DemoCoordinates.PlotGridSize; col++)
                 {
                     int plotIdx = row * DemoCoordinates.PlotGridSize + col;
-                    if (GUILayout.Button(DemoText.PlotButtonLabel(currentLang, plotIdx), plotButtonStyle))
+                    if (GUILayout.Button(DemoText.PlotButtonLabel(currentLang, plotIdx), plotButtonStyle, GUILayout.Height(plotBtnH)))
                     {
                         walker.WarpToPlot(plotIdx);
                     }
                 }
                 GUILayout.EndHorizontal();
             }
-
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button(DemoText.LastBlockButton(currentLang), buttonStyle, GUILayout.ExpandWidth(true)))
-            {
-                if (blocks.LastPlacedCell.HasValue) walker.WarpNearCell(blocks.LastPlacedCell.Value);
-                else walker.WarpToPlot(DemoCoordinates.DefaultIntroPlotIndex);
-            }
-            if (GUILayout.Button(DemoText.HighlightToggleButton(currentLang, blocks.HighlightEnabled), buttonStyle, GUILayout.Width(narrow ? 74f : 86f)))
-            {
-                blocks.HighlightEnabled = !blocks.HighlightEnabled;
-            }
-            GUILayout.EndHorizontal();
 
             if (!hasOnlineSnapshot)
             {
@@ -1190,11 +1194,21 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 GUILayout.EndHorizontal();
             }
 
-            GUILayout.Space(2f);
-            GUILayout.Label(DemoText.KeybindLine1(currentLang), smallTextStyle);
-            GUILayout.Label(DemoText.KeybindLine2(currentLang), smallTextStyle);
-            GUILayout.Label(DemoText.KeybindLine3(currentLang), smallTextStyle);
-            GUILayout.Label(DemoText.KeybindLine4(currentLang), smallTextStyle);
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(DemoText.LastBlockButton(currentLang), buttonStyle, GUILayout.ExpandWidth(true)))
+            {
+                if (blocks.LastPlacedCell.HasValue) walker.WarpNearCell(blocks.LastPlacedCell.Value);
+                else walker.WarpToPlot(DemoCoordinates.DefaultIntroPlotIndex);
+            }
+            if (GUILayout.Button(DemoText.HighlightToggleButton(currentLang, blocks.HighlightEnabled), buttonStyle, GUILayout.Width(narrow ? 68f : 78f)))
+            {
+                blocks.HighlightEnabled = !blocks.HighlightEnabled;
+            }
+            if (GUILayout.Button(DemoText.KeybindToggleButton(currentLang, keybindsExpanded), buttonStyle, GUILayout.Width(narrow ? 54f : 62f)))
+            {
+                keybindsExpanded = !keybindsExpanded;
+            }
+            GUILayout.EndHorizontal();
 
             GUILayout.EndArea();
 

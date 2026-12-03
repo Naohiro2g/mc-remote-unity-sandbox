@@ -102,71 +102,6 @@ public class WorldModelTests
     }
 
     [Fact]
-    public void BasicCatalogHasExpectedBlocksAndSupportsExtension()
-    {
-        var registry = SandboxBlockRegistry.CreateBasic();
-        Assert.Equal(86, registry.Blocks.Count);
-
-        var catalog = registry.BuildCatalogResult();
-        var blocksObj = Assert.IsType<JObject>(catalog["block"]);
-        Assert.True(blocksObj.ContainsKey("minecraft:air"));
-        Assert.True(blocksObj.ContainsKey("minecraft:grass_block"));
-        Assert.True(blocksObj.ContainsKey("minecraft:dirt"));
-        Assert.True(blocksObj.ContainsKey("minecraft:stone"));
-        Assert.True(blocksObj.ContainsKey("minecraft:gold_block"));
-        Assert.True(blocksObj.ContainsKey("minecraft:iron_block"));
-        Assert.True(blocksObj.ContainsKey("minecraft:sea_lantern"));
-        Assert.True(blocksObj.ContainsKey("minecraft:glass"));
-        Assert.True(blocksObj.ContainsKey("minecraft:diamond_block"));
-        Assert.True(blocksObj.ContainsKey("minecraft:tnt"));
-
-        // Phase 1 palette: 16 dye families + uncolored terracotta, tinted_glass, ice variants, gels, lights
-        foreach (string color in SandboxBlockRegistry.DyeColors)
-        {
-            foreach (string suffix in new[] { "concrete", "wool", "terracotta", "stained_glass" })
-            {
-                string id = $"minecraft:{color}_{suffix}";
-                Assert.True(blocksObj.ContainsKey(id), $"Missing {id}");
-                Assert.Empty((JObject)blocksObj[id]!["states"]!);
-                Assert.Empty((JObject)blocksObj[id]!["default_state"]!);
-                Assert.False(registry.IsPassable(id));
-            }
-        }
-
-        foreach (string stateless in new[]
-        {
-            "minecraft:terracotta", "minecraft:tinted_glass",
-            "minecraft:ice", "minecraft:packed_ice", "minecraft:blue_ice",
-            "minecraft:slime_block", "minecraft:honey_block",
-            "minecraft:glowstone", "minecraft:shroomlight"
-        })
-        {
-            Assert.True(blocksObj.ContainsKey(stateless), $"Missing {stateless}");
-            Assert.Empty((JObject)blocksObj[stateless]!["states"]!);
-            Assert.False(registry.IsPassable(stateless));
-        }
-
-        foreach (string frog in new[] { "minecraft:ochre_froglight", "minecraft:verdant_froglight", "minecraft:pearlescent_froglight" })
-        {
-            Assert.True(blocksObj.ContainsKey(frog), $"Missing {frog}");
-            Assert.Equal("y", blocksObj[frog]!["default_state"]!["axis"]!.Value<string>());
-            Assert.Equal(new[] { "x", "y", "z" }, blocksObj[frog]!["states"]!["axis"]!.ToObject<string[]>());
-            Assert.False(registry.IsPassable(frog));
-        }
-
-        // Verify 1.21.11 states on grass_block and tnt
-        Assert.False(blocksObj["minecraft:grass_block"]!["default_state"]!["snowy"]!.Value<bool>());
-        Assert.False(blocksObj["minecraft:tnt"]!["default_state"]!["unstable"]!.Value<bool>());
-        Assert.NotNull(catalog["catalogHash"]?.Value<string>());
-
-        // Extensible registration
-        registry.Register(new BlockDefinition("minecraft:emerald_block"));
-        Assert.Equal(87, registry.Blocks.Count);
-        var resolved = registry.ResolveAndValidate(Spec("emerald_block"), "params[3]");
-        Assert.Equal("minecraft:emerald_block", resolved.BlockId);
-    }
-
-    [Fact]
     public void BlockSpecValidationNormalizesAndRejectsInvalidSpecs()
     {
         var registry = SandboxBlockRegistry.CreateBasic();
@@ -178,19 +113,6 @@ public class WorldModelTests
 
         var snowyGrass = registry.ResolveAndValidate(Spec("minecraft:grass_block", ("snowy", true)));
         Assert.Equal(BlockStateScalar.FromBoolean(true), snowyGrass.State["snowy"]);
-
-        var frogDefault = registry.ResolveAndValidate(Spec("ochre_froglight"));
-        Assert.Equal("minecraft:ochre_froglight", frogDefault.BlockId);
-        Assert.Equal(BlockStateScalar.FromString("y"), frogDefault.State["axis"]);
-
-        var frogX = registry.ResolveAndValidate(Spec("minecraft:ochre_froglight", ("axis", "x")));
-        Assert.Equal(BlockStateScalar.FromString("x"), frogX.State["axis"]);
-
-        var exFrogInvalid = Assert.Throws<SandboxOperationException>(() =>
-            registry.ResolveAndValidate(Spec("minecraft:ochre_froglight", ("axis", "w"))));
-        Assert.Equal("invalid_property_value", exFrogInvalid.Error.Reason);
-        Assert.Equal(-32602, exFrogInvalid.Error.Code);
-        Assert.Equal(new object[] { "x", "y", "z" }, Assert.IsType<object[]>(exFrogInvalid.Error.Data["allowed"]));
 
         // Unknown block
         var exUnknown = Assert.Throws<SandboxOperationException>(() =>

@@ -15,8 +15,8 @@ namespace Code2Create.UnitySandbox.LocalDemo
 
         internal static string CoordTargetName(DemoLanguage lang, bool targetMode)
         {
-            if (lang == DemoLanguage.En) return targetMode ? "Target" : "Legs";
-            return targetMode ? "照準" : "脚";
+            if (lang == DemoLanguage.En) return targetMode ? "Target +" : "Legs L";
+            return targetMode ? "照準 +" : "脚 L";
         }
 
         internal static string CompassDir(DemoLanguage lang, int index)
@@ -27,8 +27,8 @@ namespace Code2Create.UnitySandbox.LocalDemo
 
         internal static string TargetToggleButton(DemoLanguage lang, bool targetMode)
         {
-            if (lang == DemoLanguage.En) return targetMode ? "Target(Q×2)" : "Legs(Q×2)";
-            return targetMode ? "照準(Q×2)" : "脚(Q×2)";
+            if (lang == DemoLanguage.En) return targetMode ? "Target +(Q×2)" : "Legs L(Q×2)";
+            return targetMode ? "照準 +(Q×2)" : "脚 L(Q×2)";
         }
 
         internal static string SpeedButton(DemoLanguage lang, bool fast)
@@ -103,6 +103,12 @@ namespace Code2Create.UnitySandbox.LocalDemo
             return enabled ? "発光:ON" : "発光:OFF";
         }
 
+        internal static string KeybindToggleButton(DemoLanguage lang, bool expanded)
+        {
+            if (lang == DemoLanguage.En) return expanded ? "Keys▼" : "Keys▲";
+            return expanded ? "操作▼" : "操作▲";
+        }
+
         internal static string PresetButton(DemoLanguage lang, int index)
         {
             if (lang == DemoLanguage.En)
@@ -111,7 +117,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 {
                     case 0: return "1:Columns";
                     case 1: return "2:Wall/Stair";
-                    case 2: return "3:85 Blocks";
+                    case 2: return "3:38 Blocks";
                     default: return "Origin(R)";
                 }
             }
@@ -120,7 +126,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
             {
                 case 0: return "1:列と柱";
                 case 1: return "2:壁・階段";
-                case 2: return "3:全85種";
+                case 2: return "3:全38種";
                 default: return "原点(R)";
             }
         }

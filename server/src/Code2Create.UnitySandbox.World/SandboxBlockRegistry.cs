@@ -104,9 +104,9 @@ namespace Code2Create.UnitySandbox.World
         };
 
         /// <summary>
-        /// Creates a registry populated with the 86 supported Unity Sandbox blocks:
-        /// the original 10 basic blocks plus phase-1 palette blocks (concrete, wool, terracotta,
-        /// stained/tinted glass, ice variants, slime/honey, glowstone/shroomlight/froglights).
+        /// Creates a registry populated with the 39 supported Unity Sandbox blocks:
+        /// the original 10 basic blocks, 16 wool colors, 6 translucent/special blocks
+        /// (tinted_glass, ice variants, slime_block, honey_block), and 7 brick blocks.
         /// Only minecraft:air is passable for world.getHeight (human owner decision 2026-11-16).
         /// </summary>
         public static SandboxBlockRegistry CreateBasic()
@@ -130,37 +130,23 @@ namespace Code2Create.UnitySandbox.World
                         "unstable",
                         new[] { BlockStateScalar.FromBoolean(false), BlockStateScalar.FromBoolean(true) },
                         BlockStateScalar.FromBoolean(false))))
-                .Register(new BlockDefinition("minecraft:terracotta"))
                 .Register(new BlockDefinition("minecraft:tinted_glass"))
                 .Register(new BlockDefinition("minecraft:ice"))
                 .Register(new BlockDefinition("minecraft:packed_ice"))
                 .Register(new BlockDefinition("minecraft:blue_ice"))
                 .Register(new BlockDefinition("minecraft:slime_block"))
                 .Register(new BlockDefinition("minecraft:honey_block"))
-                .Register(new BlockDefinition("minecraft:glowstone"))
-                .Register(new BlockDefinition("minecraft:shroomlight"));
+                .Register(new BlockDefinition("minecraft:bricks"))
+                .Register(new BlockDefinition("minecraft:stone_bricks"))
+                .Register(new BlockDefinition("minecraft:deepslate_bricks"))
+                .Register(new BlockDefinition("minecraft:mud_bricks"))
+                .Register(new BlockDefinition("minecraft:quartz_bricks"))
+                .Register(new BlockDefinition("minecraft:prismarine_bricks"))
+                .Register(new BlockDefinition("minecraft:end_stone_bricks"));
 
             foreach (string color in DyeColors)
             {
-                registry
-                    .Register(new BlockDefinition($"minecraft:{color}_concrete"))
-                    .Register(new BlockDefinition($"minecraft:{color}_wool"))
-                    .Register(new BlockDefinition($"minecraft:{color}_terracotta"))
-                    .Register(new BlockDefinition($"minecraft:{color}_stained_glass"));
-            }
-
-            foreach (string froglight in new[] { "ochre_froglight", "verdant_froglight", "pearlescent_froglight" })
-            {
-                registry.Register(new BlockDefinition($"minecraft:{froglight}",
-                    new BlockPropertyDefinition(
-                        "axis",
-                        new[]
-                        {
-                            BlockStateScalar.FromString("x"),
-                            BlockStateScalar.FromString("y"),
-                            BlockStateScalar.FromString("z")
-                        },
-                        BlockStateScalar.FromString("y"))));
+                registry.Register(new BlockDefinition($"minecraft:{color}_wool"));
             }
 
             return registry;

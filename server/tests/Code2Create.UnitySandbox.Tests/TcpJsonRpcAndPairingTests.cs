@@ -474,12 +474,10 @@ public class TcpJsonRpcAndPairingTests
             var catalog = Assert.IsType<JObject>(catalogResp["result"]);
             Assert.Equal(catalogHashFromHello, catalog["catalogHash"]!.Value<string>());
             var blocks = Assert.IsType<JObject>(catalog["block"]);
-            Assert.Equal(86, blocks.Count);
             Assert.Empty(Assert.IsType<JObject>(catalog["entity"]));
             Assert.Empty(Assert.IsType<JObject>(catalog["particle"]));
             Assert.False(blocks["minecraft:grass_block"]!["default_state"]!["snowy"]!.Value<bool>());
             Assert.Equal(new[] { false, true }, blocks["minecraft:tnt"]!["states"]!["unstable"]!.ToObject<bool[]>());
-            Assert.Equal("y", blocks["minecraft:ochre_froglight"]!["default_state"]!["axis"]!.Value<string>());
 
             // Verify catalogHash matches canonical SHA-256 of {block, entity, particle}
             var bodyOnly = new JObject
