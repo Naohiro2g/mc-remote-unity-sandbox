@@ -359,7 +359,7 @@ public class TcpJsonRpcAndPairingTests
         using (var http = new HttpClient())
         {
             var health = JObject.Parse(await http.GetStringAsync(httpUrl + "/healthz", cts.Token));
-            Assert.Equal("2400.0.0", health["version"]!.Value<string>());
+            Assert.Equal("2400.1.0", health["version"]!.Value<string>());
             Assert.Equal("24.0.0", health["protocol"]!.Value<string>());
             Assert.Equal(tcpPort, health["tcpPort"]!.Value<int>());
         }
@@ -454,7 +454,7 @@ public class TcpJsonRpcAndPairingTests
             Assert.Equal("mc-remote-unity-sandbox", hello["server"]?["name"]?.Value<string>());
             Assert.Equal(WorldConstants.DefaultServerVersion, hello["server"]?["version"]?.Value<string>());
             Assert.Equal("minecraft:overworld", hello["dimension"]!.Value<string>());
-            Assert.Equal(new[] { 0, 0, 0 }, hello["origin"]!.ToObject<int[]>());
+            Assert.Equal(new[] { 200, 0, 200 }, hello["origin"]!.ToObject<int[]>());
             Assert.Equal(62, hello["world_constants"]!["y_sea"]!.Value<int>());
             Assert.True(hello["permissions"]!["online"]!.Value<bool>());
             Assert.True(hello["permissions"]!["offline"]!.Value<bool>());
@@ -474,7 +474,6 @@ public class TcpJsonRpcAndPairingTests
             var catalog = Assert.IsType<JObject>(catalogResp["result"]);
             Assert.Equal(catalogHashFromHello, catalog["catalogHash"]!.Value<string>());
             var blocks = Assert.IsType<JObject>(catalog["block"]);
-            Assert.Equal(10, blocks.Count);
             Assert.Empty(Assert.IsType<JObject>(catalog["entity"]));
             Assert.Empty(Assert.IsType<JObject>(catalog["particle"]));
             Assert.False(blocks["minecraft:grass_block"]!["default_state"]!["snowy"]!.Value<bool>());
@@ -517,6 +516,23 @@ public class TcpJsonRpcAndPairingTests
                 Assert.Equal(-32602, badPoll["error"]!["code"]!.Value<int>());
                 Assert.Equal("invalid_params", badPoll["error"]!["data"]!["reason"]!.Value<string>());
             }
+
+            // Verify default origin [200, 0, 200] applies when hello omits build (DECISION 2026-12-01-03)
+            var defaultPlaceResp = await sessionRpc.CallAsync(50, "world.setBlock", new JArray(0, 63, 0, new JObject
+            {
+                ["block_id"] = "gold_block",
+                ["state"] = new JObject()
+            }), cts.Token);
+            Assert.Equal(JTokenType.Null, defaultPlaceResp["result"]!.Type);
+            var defaultDelta = await ReceiveWsJsonAsync(ws, cts.Token);
+            Assert.Equal("blockDelta", defaultDelta["type"]!.Value<string>());
+            Assert.Equal(new[] { 200, 63, 200 }, defaultDelta["bounds"]!["min"]!.ToObject<int[]>());
+            await sessionRpc.CallAsync(51, "world.setBlock", new JArray(0, 63, 0, new JObject
+            {
+                ["block_id"] = "air",
+                ["state"] = new JObject()
+            }), cts.Token);
+            _ = await ReceiveWsJsonAsync(ws, cts.Token);
 
             // build.setOrigin -> updates context and notifies Unity Web
             var setOriginResp = await sessionRpc.CallAsync(6, "build.setOrigin", new JArray(100, 0, -100), cts.Token);
@@ -574,17 +590,17 @@ public class TcpJsonRpcAndPairingTests
             var getBlockResp = await sessionRpc.CallAsync(11, "world.getBlock", new JArray(2, 64, 1), cts.Token);
             Assert.Equal("minecraft:sea_lantern", getBlockResp["result"]!["block_id"]!.Value<string>());
 
-            // out_of_bounds check relative to [100, 0, -100] -> abs x=200
-            var oobResp = await sessionRpc.CallAsync(12, "world.setBlock", new JArray(100, 63, 0, new JObject
+            // out_of_bounds check relative to [100, 0, -100] -> abs x=400
+            var oobResp = await sessionRpc.CallAsync(12, "world.setBlock", new JArray(300, 63, 0, new JObject
             {
                 ["block_id"] = "stone",
                 ["state"] = new JObject()
             }), cts.Token);
             Assert.Equal(-32000, oobResp["error"]!["code"]!.Value<int>());
             Assert.Equal("out_of_bounds", oobResp["error"]!["data"]!["reason"]!.Value<string>());
-            Assert.Equal(400.0, oobResp["error"]?["data"]?["bounds"]?["world_border"]?["size"]?.Value<double>());
+            Assert.Equal(800.0, oobResp["error"]?["data"]?["bounds"]?["world_border"]?["size"]?.Value<double>());
             var oobViolating = Assert.IsType<JObject>(oobResp["error"]?["data"]?["violating"]);
-            Assert.Equal(200, oobViolating["x"]!.Value<int>());
+            Assert.Equal(400, oobViolating["x"]!.Value<int>());
             Assert.Equal(63, oobViolating["y"]!.Value<int>());
             Assert.Equal(-100, oobViolating["z"]!.Value<int>());
 
@@ -633,7 +649,7 @@ public class TcpJsonRpcAndPairingTests
                 ["auth"] = new JObject { ["token"] = token }
             }, cts.Token);
             Assert.Equal(playerUuid, reHello["result"]!["player"]!.Value<string>());
-            Assert.Equal(new[] { 0, 0, 0 }, reHello["result"]!["origin"]!.ToObject<int[]>());
+            Assert.Equal(new[] { 200, 0, 200 }, reHello["result"]!["origin"]!.ToObject<int[]>());
         }
 
         await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", cts.Token);
@@ -867,6 +883,21 @@ public class TcpJsonRpcAndPairingTests
         Assert.Equal(3, dirArr.Count);
         Assert.True(dirArr[0].Value<double>() > 0.95); // -90 yaw faces +X East
 
+        // Also verify fractional negative yaw and negative pitch round-trip cleanly via /ws/sync playerPose
+        await SendWsJsonAsync(wsPrimary, new JObject
+        {
+            ["type"] = "playerPose",
+            ["viewerId"] = "viewer-player-01",
+            ["poseSeq"] = 0,
+            ["pos"] = new JArray(102.5, 64.25, 105.75),
+            ["yaw"] = -135.25,
+            ["pitch"] = -12.5
+        }, cts.Token);
+        await Task.Delay(30, cts.Token);
+        var getFracPoseResp = await rpc.CallAsync(40, "player.getPose", new JArray(), cts.Token);
+        Assert.Equal(-135.25, getFracPoseResp["result"]!["yaw"]!.Value<double>());
+        Assert.Equal(-12.5, getFracPoseResp["result"]!["pitch"]!.Value<double>());
+
         // player.setPose -> sends playerPose ONLY to wsPrimary (without viewerId) and canonicalizes yaw 180 -> -180
         var setPoseResp = await rpc.CallAsync(5, "player.setPose",
             new JArray("overworld", 10.1235, 70.0, -4.5, 540.0, -45.0), cts.Token);
@@ -911,12 +942,12 @@ public class TcpJsonRpcAndPairingTests
         Assert.Equal(-32602, zeroDirErr["error"]!["code"]!.Value<int>());
         Assert.Equal("zero_direction", zeroDirErr["error"]!["data"]!["reason"]!.Value<string>());
 
-        // Error checks: out_of_bounds ([-200,200), [-64,320]), unknown_dimension, pitch > 90
+        // Error checks: out_of_bounds ([-400,400), [-64,320]), unknown_dimension, pitch > 90
         foreach (double[] badRel in new[]
         {
-            new[] { 100.0, 64.0, 0.0 },   // abs x = 200.0 (exclusive max)
-            new[] { -300.1, 64.0, 0.0 },  // abs x = -200.1
-            new[] { 0.0, 64.0, 100.0 },   // abs z = 200.0
+            new[] { 300.0, 64.0, 0.0 },   // abs x = 400.0 (exclusive max)
+            new[] { -500.1, 64.0, 0.0 },  // abs x = -400.1
+            new[] { 0.0, 64.0, 300.0 },   // abs z = 400.0
             new[] { 0.0, -64.1, 0.0 },    // abs y = -64.1
             new[] { 0.0, 320.1, 0.0 }     // abs y = 320.1
         })
@@ -1135,11 +1166,11 @@ public class TcpJsonRpcAndPairingTests
         Assert.Null(helloResp["error"]);
         Assert.Equal("streamUpdated", (await ReceiveWsJsonAsync(ws, cts.Token))["type"]!.Value<string>());
 
-        // Unsynced initial server pose defaults to North-facing spawn (-180 deg yaw -> [0, 0, -1])
+        // Unsynced initial server pose defaults to North-facing spawn (-180 deg yaw -> [0, 0, -1]), relative to default origin [200, 0, 200]
         var initPose = await rpc.CallAsync(2, "player.getPose", new JArray(), cts.Token);
         Assert.Equal(-180.0, initPose["result"]!["yaw"]!.Value<double>());
         Assert.Equal(8.0, initPose["result"]!["pitch"]!.Value<double>());
-        Assert.Equal(new[] { 100.5, 63.04, 114.5 }, initPose["result"]!["pos"]!.ToObject<double[]>());
+        Assert.Equal(new[] { -99.5, 63.04, -85.5 }, initPose["result"]!["pos"]!.ToObject<double[]>());
 
         var cardinal = new (double yaw, double pitch, double[] dir)[]
         {

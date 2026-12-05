@@ -129,9 +129,10 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 demo.Build();
                 Require(DemoCoordinates.Cell(DemoCoordinates.McToUnityPos(new Vector3(-.01f, 63, -1.01f))) == new Vector3Int(-1, 63, -2), "negative floor");
                 Require(DemoCoordinates.Center(new Vector3Int(-1, 62, -1)) == new Vector3(-.5f, 62.5f, .5f), "cell center");
-                Require(DemoCoordinates.PlotOrigin(0) == new Vector3Int(-100, 0, -100), "plot 0");
-                Require(DemoCoordinates.PlotOrigin(4) == Vector3Int.zero, "plot 4");
-                Require(DemoCoordinates.PlotOrigin(8) == new Vector3Int(100, 0, 100), "plot 8");
+                Require(DemoCoordinates.PlotOrigin(0) == new Vector3Int(-200, 0, -200), "plot 0");
+                Require(DemoCoordinates.PlotOrigin(12) == Vector3Int.zero, "plot 12");
+                Require(DemoCoordinates.PlotOrigin(18) == new Vector3Int(100, 0, 100), "plot 18");
+                Require(DemoCoordinates.PlotOrigin(24) == new Vector3Int(200, 0, 200), "plot 24");
                 Require(DemoCoordinates.Relative(new Vector3Int(120, 63, 130), demo.DisplayOrigin) == new Vector3Int(20, 63, 30), "relative coordinates");
                 Require(demo.Blocks.Count == 120, "six materials, ten in row and ten in column");
                 Physics.SyncTransforms();
@@ -170,13 +171,15 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 // Warp to plot landing facing North in flying mode
                 var walker = demo.GetComponentInChildren<LocalSandboxWalker>();
                 Require(walker != null, "walker exists");
-                walker.WarpToPlot(4);
+                walker.WarpToPlot(12);
                 Require(walker.IsFlying, "warp enables flying");
-                Require(DemoCoordinates.Cell(walker.transform.position) == new Vector3Int(5, 96, 40), "warp plot 4 pos");
-                Vector3 toPlot4Origin = (DemoCoordinates.McToUnityPos(new Vector3(0.5f, 96f, 0.5f)) - demo.View.transform.position).normalized;
-                Require(Vector3.Dot(demo.View.transform.forward, toPlot4Origin) > 0.999f, "warp plot 4 look at origin");
+                Require(DemoCoordinates.Cell(walker.transform.position) == new Vector3Int(5, 96, 40), "warp plot 12 pos");
+                Vector3 toPlot12Origin = (DemoCoordinates.McToUnityPos(new Vector3(0.5f, 96f, 0.5f)) - demo.View.transform.position).normalized;
+                Require(Vector3.Dot(demo.View.transform.forward, toPlot12Origin) > 0.999f, "warp plot 12 look at origin");
                 walker.WarpToPlot(0);
-                Require(DemoCoordinates.Cell(walker.transform.position) == new Vector3Int(-95, 96, -60), "warp plot 0 pos");
+                Require(DemoCoordinates.Cell(walker.transform.position) == new Vector3Int(-195, 96, -160), "warp plot 0 pos");
+                walker.WarpToPlot(24);
+                Require(DemoCoordinates.Cell(walker.transform.position) == new Vector3Int(205, 96, 240), "warp plot 24 pos");
                 walker.ResetPose();
                 Require(!walker.IsFlying, "reset clears flying");
 
@@ -197,9 +200,11 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 demo.Populate(false);
 
                 ValidateTargetHud(demo, physics);
+                ValidatePlayerPoseJson();
+                ValidateWorldBoundsWallAndVoidRespawn(demo, physics);
                 ValidateRightHandedOrientationAndNorthCamera(demo);
 
-                Debug.Log("LOCAL_SANDBOX_VALIDATION_PASS: right-handed north view, negative/relative coordinates, plots, warp, highlight, dug terrain, six hit faces, ground, replace/remove, 16m HUD target, scene reset");
+                Debug.Log("LOCAL_SANDBOX_VALIDATION_PASS: right-handed north view, negative/relative coordinates, 5x5 plots, 800x800 XZ wall & Y=-100 respawn, playerPose JSON, 38-material palette, warp, highlight, dug terrain, six hit faces, ground, replace/remove, 16m HUD target, scene reset");
             }
             finally
             {
@@ -260,6 +265,57 @@ namespace Code2Create.UnitySandbox.LocalDemo
             demo.Populate(false);
             Physics.SyncTransforms();
             Require(demo.Blocks.Count == 120, "scene reset after HUD validation");
+        }
+
+        private static void ValidatePlayerPoseJson()
+        {
+            string json = SandboxSyncClient.BuildPlayerPoseJson("viewer-\"test\"\\1", new Vector3(100.5f, 63.04f, 114.5f), -180f, 8f, 42);
+            Require(
+                SandboxSyncClient.TryParsePlayerPoseJsonForValidation(json, out string viewer, out long seq, out Vector3 pos, out float yaw, out float pitch),
+                "parse valid playerPose json: " + json);
+            Require(viewer == "viewer-\"test\"\\1" && seq == 42, "playerPose viewer & seq roundtrip");
+            Require(Vector3.Distance(pos, new Vector3(100.5f, 63.04f, 114.5f)) < 0.001f, "playerPose pos roundtrip");
+            Require(Mathf.Abs(yaw - (-180f)) < 0.001f && Mathf.Abs(pitch - 8f) < 0.001f, "playerPose yaw & pitch roundtrip");
+
+            string negZeroJson = SandboxSyncClient.BuildPlayerPoseJson("v2", new Vector3(-0f, -12.25f, 399.5f), 0f, -30.25f, 7);
+            Require(
+                SandboxSyncClient.TryParsePlayerPoseJsonForValidation(negZeroJson, out _, out _, out Vector3 pos2, out float yaw2, out float pitch2),
+                "parse negative playerPose json: " + negZeroJson);
+            Require(!negZeroJson.Contains("-0,"), "negative zero normalized to 0");
+            Require(Mathf.Abs(pos2.x) < 0.001f && Mathf.Abs(yaw2) < 0.001f && Mathf.Abs(pitch2 - (-30.25f)) < 0.001f, "playerPose fractional pitch roundtrip");
+        }
+
+        private static void ValidateWorldBoundsWallAndVoidRespawn(LocalSandboxDemo demo, PhysicsScene physics)
+        {
+            // 150-block outer dirt margin around 5x5 plots [-250, 250) -> [-400, 400)
+            Require(physics.Raycast(DemoCoordinates.McToUnityPos(new Vector3(300.5f, 70f, 300.5f)), Vector3.down, out var outerHit, 20f), "outer margin east-south dirt collider");
+            Require(DemoCoordinates.HitCell(outerHit) == new Vector3Int(300, 61, 300), "outer margin dirt top y=61");
+            Require(physics.Raycast(DemoCoordinates.McToUnityPos(new Vector3(-399.5f, 70f, -399.5f)), Vector3.down, out var minCornerHit, 20f), "outer margin min corner dirt collider");
+            Require(DemoCoordinates.HitCell(minCornerHit) == new Vector3Int(-400, 61, -400), "outer margin min corner y=61");
+
+            var walker = demo.GetComponentInChildren<LocalSandboxWalker>();
+            Require(walker != null, "walker exists for bounds validation");
+
+            // XZ wall clamps without killing/resetting
+            walker.ApplyRemotePose(true, new Vector3(405f, 70f, -405f), false, 0f, 0f);
+            walker.EnforceWorldBoundsAndRespawn();
+            walker.GetMinecraftPose(out Vector3 clampedPos, out _, out _);
+            Require(Mathf.Abs(clampedPos.x - DemoCoordinates.PlayerMaxX) < 0.01f, "XZ max wall clamp");
+            Require(Mathf.Abs(clampedPos.z - DemoCoordinates.PlayerMinZ) < 0.01f, "XZ min wall clamp");
+            Require(Mathf.Abs(clampedPos.y - 70f) < 0.01f, "XZ wall keeps Y without respawn");
+
+            // Y above -100 does not respawn; Y <= -100 respawns to initial North-facing spawn
+            walker.ApplyRemotePose(true, new Vector3(12f, -99.5f, 12f), true, -90f, 15f);
+            walker.EnforceWorldBoundsAndRespawn();
+            walker.GetMinecraftPose(out Vector3 aboveVoidPos, out _, out _);
+            Require(Mathf.Abs(aboveVoidPos.y - (-99.5f)) < 0.01f, "Y=-99.5 does not respawn");
+
+            walker.ApplyRemotePose(true, new Vector3(12f, -100.0f, 12f), true, -90f, 15f);
+            walker.EnforceWorldBoundsAndRespawn();
+            walker.GetMinecraftPose(out Vector3 respawnedPos, out float respawnedYaw, out float respawnedPitch);
+            Require(Vector3.Distance(respawnedPos, new Vector3(100.5f, 63.04f, 114.5f)) < 0.01f, "Y<=-100 respawns to initial spawn");
+            Require(Mathf.Abs(Mathf.DeltaAngle(respawnedYaw, -180f)) < 0.01f && Mathf.Abs(respawnedPitch - 8f) < 0.01f, "Y<=-100 respawn faces North");
+            Require(!walker.IsFlying, "Y<=-100 respawn clears flying");
         }
 
         private static void ValidateRightHandedOrientationAndNorthCamera(LocalSandboxDemo demo)
@@ -330,7 +386,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
             Color expectedPaleGreen = new Color(.85f, .9f, .75f);
             var generatedRoot = demo.transform.Find("Local demo (generated)");
             Require(generatedRoot != null, "generated root exists");
-            for (int i = 0; i < 9; i++)
+            for (int i = 0; i < DemoCoordinates.PlotCount; i++)
             {
                 var labelObj = generatedRoot.Find($"PlotLabel_{i}");
                 Require(labelObj != null, $"PlotLabel_{i} exists");
@@ -338,10 +394,10 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 Require(tm != null && Vector4.Distance(tm.color, expectedPaleGreen) < 0.01f, $"PlotLabel_{i} is pale green");
                 Require(Quaternion.Angle(labelObj.rotation, Quaternion.identity) < 0.01f, $"PlotLabel_{i} faces South (readable when looking North)");
             }
-            var origin4Z = generatedRoot.Find("Origin 4 +Z");
-            Require(origin4Z != null, "Origin 4 +Z guide exists");
-            var lr = origin4Z.GetComponent<LineRenderer>();
-            Require(lr != null && lr.GetPosition(1).z < -40f, "Origin 4 +Z points South (-uZ)");
+            var origin12Z = generatedRoot.Find("Origin 12 +Z");
+            Require(origin12Z != null, "Origin 12 +Z guide exists");
+            var lr = origin12Z.GetComponent<LineRenderer>();
+            Require(lr != null && lr.GetPosition(1).z < -40f, "Origin 12 +Z points South (-uZ)");
 
             walker.ResetPose();
         }

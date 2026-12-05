@@ -8,6 +8,20 @@ namespace Code2Create.UnitySandbox.LocalDemo
     // 右手系のMinecraft座標（+X東, +Y上, +Z南 / -Z北）と左手系のUnity座標（Z反転）の変換と描画試作用の計算。
     internal static class DemoCoordinates
     {
+        internal const int WorldMinX = -400;
+        internal const int WorldMaxX = 399;
+        internal const int WorldMinZ = -400;
+        internal const int WorldMaxZ = 399;
+        internal const int PlotGridSize = 5;
+        internal const int PlotCount = 25;
+        internal const int DefaultIntroPlotIndex = 18;
+        internal const float RespawnVoidY = -100f;
+        internal const float PlayerWallInset = 0.30f;
+        internal const float PlayerMinX = WorldMinX + PlayerWallInset;
+        internal const float PlayerMaxX = (WorldMaxX + 1) - PlayerWallInset;
+        internal const float PlayerMinZ = WorldMinZ + PlayerWallInset;
+        internal const float PlayerMaxZ = (WorldMaxZ + 1) - PlayerWallInset;
+
         internal static Vector3 McToUnityPos(Vector3 mcPos) => new Vector3(mcPos.x, mcPos.y, -mcPos.z);
         internal static Vector3 UnityToMcPos(Vector3 unityPos) => new Vector3(unityPos.x, unityPos.y, -unityPos.z);
         internal static Vector3 McToUnityDir(Vector3 mcDir) => new Vector3(mcDir.x, mcDir.y, -mcDir.z);
@@ -57,8 +71,8 @@ namespace Code2Create.UnitySandbox.LocalDemo
 
         internal static Vector3Int PlotOrigin(int index)
         {
-            if (index < 0 || index > 8) throw new System.ArgumentOutOfRangeException(nameof(index));
-            return new Vector3Int((index % 3 - 1) * 100, 0, (index / 3 - 1) * 100);
+            if (index < 0 || index >= PlotCount) throw new System.ArgumentOutOfRangeException(nameof(index));
+            return new Vector3Int((index % PlotGridSize - 2) * 100, 0, (index / PlotGridSize - 2) * 100);
         }
     }
 }

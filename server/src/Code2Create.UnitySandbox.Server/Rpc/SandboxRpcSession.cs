@@ -507,7 +507,7 @@ namespace Code2Create.UnitySandbox.Server.Rpc
         private static (string Dimension, Int3 Origin) ResolveHelloBuild(JObject paramsObj)
         {
             string dimension = WorldConstants.DefaultDimension;
-            Int3 origin = Int3.Zero;
+            Int3 origin = WorldConstants.DefaultBuildOrigin;
 
             if (!paramsObj.TryGetValue("build", StringComparison.Ordinal, out var buildToken) ||
                 buildToken.Type == JTokenType.Null)

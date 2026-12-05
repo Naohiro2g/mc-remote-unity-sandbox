@@ -201,17 +201,56 @@ namespace Code2Create.UnitySandbox.LocalDemo
 
         internal bool SendPlayerPose(Vector3 pos, float mcYaw, float mcPitch, long poseSeq)
         {
-            string payload = string.Format(
-                CultureInfo.InvariantCulture,
-                "{{\"type\":\"playerPose\",\"viewerId\":\"{0}\",\"poseSeq\":{1},\"pos\":[{2:R},{3:R},{4:R}],\"yaw\":{5:R},\"pitch\":{6:R}}}",
-                EscapeJson(viewerId),
-                poseSeq,
-                pos.x,
-                pos.y,
-                pos.z,
-                mcYaw,
-                mcPitch);
-            return SendRawJson(payload);
+            return SendRawJson(BuildPlayerPoseJson(viewerId, pos, mcYaw, mcPitch, poseSeq));
+        }
+
+        internal static string BuildPlayerPoseJson(string viewerId, Vector3 pos, float mcYaw, float mcPitch, long poseSeq)
+        {
+            return "{\"type\":\"playerPose\",\"viewerId\":\"" + EscapeJson(viewerId) +
+                   "\",\"poseSeq\":" + poseSeq.ToString(CultureInfo.InvariantCulture) +
+                   ",\"pos\":[" + FormatJsonFloat(pos.x) + "," + FormatJsonFloat(pos.y) + "," + FormatJsonFloat(pos.z) +
+                   "],\"yaw\":" + FormatJsonFloat(mcYaw) +
+                   ",\"pitch\":" + FormatJsonFloat(mcPitch) + "}";
+        }
+
+        internal static bool TryParsePlayerPoseJsonForValidation(
+            string json,
+            out string parsedViewerId,
+            out long poseSeq,
+            out Vector3 pos,
+            out float yaw,
+            out float pitch)
+        {
+            parsedViewerId = string.Empty;
+            poseSeq = 0;
+            pos = Vector3.zero;
+            yaw = 0f;
+            pitch = 0f;
+
+            if (string.IsNullOrEmpty(json) || !json.EndsWith("}", StringComparison.Ordinal) || json.Contains(":R}", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            if (!(MiniJson.Deserialize(json) is Dictionary<string, object> root)) return false;
+            if (!string.Equals(GetString(root, "type"), "playerPose", StringComparison.Ordinal)) return false;
+            if (!TryParseVector3(root, "pos", out pos)) return false;
+
+            parsedViewerId = GetString(root, "viewerId");
+            poseSeq = GetLong(root, "poseSeq");
+            yaw = GetFloat(root, "yaw");
+            pitch = GetFloat(root, "pitch");
+            return true;
+        }
+
+        private static string FormatJsonFloat(float value)
+        {
+            if (float.IsNaN(value) || float.IsInfinity(value) || value == 0f)
+            {
+                return "0";
+            }
+
+            return value.ToString("R", CultureInfo.InvariantCulture);
         }
 
         private void TryConnect()

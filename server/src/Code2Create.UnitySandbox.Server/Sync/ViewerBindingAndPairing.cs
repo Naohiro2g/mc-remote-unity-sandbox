@@ -50,7 +50,7 @@ namespace Code2Create.UnitySandbox.Server.Sync
             {
                 if (!streams.TryGetValue(streamId, out var ctx))
                 {
-                    ctx = new StreamBuildContext(streamId, WorldConstants.DefaultDimension, Int3.Zero);
+                    ctx = new StreamBuildContext(streamId, WorldConstants.DefaultDimension, WorldConstants.DefaultBuildOrigin);
                     streams[streamId] = ctx;
                 }
                 return ctx;
@@ -66,7 +66,7 @@ namespace Code2Create.UnitySandbox.Server.Sync
             {
                 if (!streams.ContainsKey(streamId))
                 {
-                    streams[streamId] = new StreamBuildContext(streamId, WorldConstants.DefaultDimension, Int3.Zero);
+                    streams[streamId] = new StreamBuildContext(streamId, WorldConstants.DefaultDimension, WorldConstants.DefaultBuildOrigin);
                 }
                 if (!viewerToPlayerUuid.ContainsKey(viewerId))
                 {

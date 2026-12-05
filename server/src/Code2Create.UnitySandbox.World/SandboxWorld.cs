@@ -5,7 +5,7 @@ using Newtonsoft.Json.Linq;
 namespace Code2Create.UnitySandbox.World
 {
     /// <summary>
-    /// Thread-safe, UnityEngine-independent world model for the 400x400x384 Unity Sandbox.
+    /// Thread-safe, UnityEngine-independent world model for the 800x800x384 Unity Sandbox.
     /// Stores only sparse 16x16x16 chunks that differ from InitialTerrain and coalesces snapshot regions into boxes.
     /// </summary>
     public sealed class SandboxWorld

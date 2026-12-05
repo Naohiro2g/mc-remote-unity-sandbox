@@ -6,7 +6,7 @@ namespace Code2Create.UnitySandbox.World
     public enum EasterEggMode
     {
         /// <summary>
-        /// Places treasure strata at y % 10 == 0 (-60..50) within 3x3 columns under each of the 9 plot origins.
+        /// Places treasure strata at y % 10 == 0 (-60..50) within 3x3 columns under each of the 25 plot origins.
         /// </summary>
         PlotOriginColumnsAtTens = 0,
 

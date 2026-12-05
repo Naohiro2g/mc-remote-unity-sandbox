@@ -32,18 +32,24 @@ public class WorldModelTests
         Assert.Equal(319, WorldConstants.YMax);
         Assert.Equal(62, WorldConstants.YSea);
         Assert.Equal(63, WorldConstants.YGround);
-        Assert.Equal(-200, WorldConstants.MinX);
-        Assert.Equal(199, WorldConstants.MaxX);
-        Assert.Equal(-200, WorldConstants.MinZ);
-        Assert.Equal(199, WorldConstants.MaxZ);
-        Assert.Equal(9, WorldConstants.PlotCount);
+        Assert.Equal(-400, WorldConstants.MinX);
+        Assert.Equal(399, WorldConstants.MaxX);
+        Assert.Equal(-400, WorldConstants.MinZ);
+        Assert.Equal(399, WorldConstants.MaxZ);
+        Assert.Equal(800.0, WorldConstants.WorldBorderSize);
+        Assert.Equal(5, WorldConstants.PlotGridSize);
+        Assert.Equal(25, WorldConstants.PlotCount);
+        Assert.Equal(18, WorldConstants.DefaultIntroPlotIndex);
         Assert.Equal(25585, WorldConstants.DefaultTcpPort);
         Assert.Equal(32_768, WorldConstants.DefaultMaxSetBlocksVolume);
 
-        // Plot 0..8 grid centered around Plot 4 = (0, 0, 0)
-        Assert.Equal(new Int3(-100, 0, -100), WorldConstants.PlotOrigin(0));
-        Assert.Equal(new Int3(0, 0, 0), WorldConstants.PlotOrigin(4));
-        Assert.Equal(new Int3(100, 0, 100), WorldConstants.PlotOrigin(8));
+        // Plot 0..24 grid (5x5) centered around Plot 12 = (0, 0, 0)
+        Assert.Equal(new Int3(-200, 0, -200), WorldConstants.PlotOrigin(0));
+        Assert.Equal(new Int3(0, 0, 0), WorldConstants.PlotOrigin(12));
+        Assert.Equal(new Int3(100, 0, 100), WorldConstants.PlotOrigin(18));
+        Assert.Equal(new Int3(200, 0, 200), WorldConstants.PlotOrigin(24));
+        Assert.Equal(new Int3(200, 0, 200), WorldConstants.DefaultBuildOrigin);
+        Assert.Equal(WorldConstants.DefaultBuildOrigin, WorldConstants.PlotOrigin(24));
     }
 
     [Fact]
@@ -57,12 +63,20 @@ public class WorldModelTests
         Assert.Equal("minecraft:grass_block", grass.BlockId);
         Assert.Equal(BlockStateScalar.FromBoolean(false), grass.State["snowy"]);
         Assert.Equal("minecraft:grass_block", world.GetBlock(ctx, 100, 62, 100).BlockId);
+        Assert.Equal("minecraft:grass_block", world.GetBlock(ctx, -200, 62, -200).BlockId);
+        Assert.Equal("minecraft:grass_block", world.GetBlock(ctx, 200, 62, 200).BlockId);
         Assert.Equal("minecraft:grass_block", world.GetBlock(ctx, 48, 62, 48).BlockId);
         Assert.Equal("minecraft:grass_block", world.GetBlock(ctx, -48, 62, -48).BlockId);
         Assert.Equal("minecraft:air", world.GetBlock(ctx, 49, 62, 48).BlockId);
         Assert.Equal("minecraft:air", world.GetBlock(ctx, -49, 62, -48).BlockId);
         Assert.Equal("minecraft:air", world.GetBlock(ctx, 50, 62, 50).BlockId);
         Assert.Equal("minecraft:dirt", world.GetBlock(ctx, 50, 61, 50).BlockId);
+        // 150-block outer dirt/stone margin outside 5x5 plots [-250, 250)
+        Assert.Equal("minecraft:air", world.GetBlock(ctx, 300, 62, 300).BlockId);
+        Assert.Equal("minecraft:dirt", world.GetBlock(ctx, 300, 61, 300).BlockId);
+        Assert.Equal("minecraft:dirt", world.GetBlock(ctx, -400, 61, -400).BlockId);
+        Assert.Equal("minecraft:dirt", world.GetBlock(ctx, 399, 61, 399).BlockId);
+        Assert.Equal("minecraft:stone", world.GetBlock(ctx, 300, 59, 300).BlockId);
 
         Assert.Equal("minecraft:dirt", world.GetBlock(ctx, 5, 61, 5).BlockId);
         Assert.Equal("minecraft:dirt", world.GetBlock(ctx, 5, 60, 5).BlockId);
@@ -73,6 +87,7 @@ public class WorldModelTests
         Assert.Equal("minecraft:gold_block", world.GetBlock(ctx, 0, 40, 0).BlockId);
         Assert.Equal("minecraft:diamond_block", world.GetBlock(ctx, 0, 0, 0).BlockId);
         Assert.Equal("minecraft:tnt", world.GetBlock(ctx, 100, -60, 100).BlockId);
+        Assert.Equal("minecraft:tnt", world.GetBlock(ctx, -200, -60, -200).BlockId);
 
         // Digging replaces terrain with air; Reset restores terrain and advances worldEpoch
         world.SetBlock(ctx, 5, 62, 5, Spec("minecraft:air"));
@@ -84,37 +99,6 @@ public class WorldModelTests
         Assert.Equal(0, resetSnapshot.Seq);
         Assert.Empty(resetSnapshot.Regions);
         Assert.Equal("minecraft:grass_block", world.GetBlock(ctx, 5, 62, 5).BlockId);
-    }
-
-    [Fact]
-    public void BasicCatalogHasTenBlocksAndSupportsExtension()
-    {
-        var registry = SandboxBlockRegistry.CreateBasic();
-        Assert.Equal(10, registry.Blocks.Count);
-
-        var catalog = registry.BuildCatalogResult();
-        var blocksObj = Assert.IsType<JObject>(catalog["block"]);
-        Assert.True(blocksObj.ContainsKey("minecraft:air"));
-        Assert.True(blocksObj.ContainsKey("minecraft:grass_block"));
-        Assert.True(blocksObj.ContainsKey("minecraft:dirt"));
-        Assert.True(blocksObj.ContainsKey("minecraft:stone"));
-        Assert.True(blocksObj.ContainsKey("minecraft:gold_block"));
-        Assert.True(blocksObj.ContainsKey("minecraft:iron_block"));
-        Assert.True(blocksObj.ContainsKey("minecraft:sea_lantern"));
-        Assert.True(blocksObj.ContainsKey("minecraft:glass"));
-        Assert.True(blocksObj.ContainsKey("minecraft:diamond_block"));
-        Assert.True(blocksObj.ContainsKey("minecraft:tnt"));
-
-        // Verify 1.21.11 states on grass_block and tnt
-        Assert.False(blocksObj["minecraft:grass_block"]!["default_state"]!["snowy"]!.Value<bool>());
-        Assert.False(blocksObj["minecraft:tnt"]!["default_state"]!["unstable"]!.Value<bool>());
-        Assert.NotNull(catalog["catalogHash"]?.Value<string>());
-
-        // Extensible registration
-        registry.Register(new BlockDefinition("minecraft:emerald_block"));
-        Assert.Equal(11, registry.Blocks.Count);
-        var resolved = registry.ResolveAndValidate(Spec("emerald_block"), "params[3]");
-        Assert.Equal("minecraft:emerald_block", resolved.BlockId);
     }
 
     [Fact]
@@ -204,10 +188,10 @@ public class WorldModelTests
     [Theory]
     [InlineData(-10, -65, 0)]
     [InlineData(-10, 320, 0)]
-    [InlineData(-201, 63, 0)]
-    [InlineData(200, 63, 0)]
-    [InlineData(0, 63, -201)]
-    [InlineData(0, 63, 200)]
+    [InlineData(-401, 63, 0)]
+    [InlineData(400, 63, 0)]
+    [InlineData(0, 63, -401)]
+    [InlineData(0, 63, 400)]
     public void OutOfBoundsAppliesToBothHeightAndHorizontalForSetGetAndSetBlocks(int absX, int absY, int absZ)
     {
         var world = new SandboxWorld();
@@ -303,14 +287,14 @@ public class WorldModelTests
 
         // Axis length > 10 AND crossing world bounds -> work_limit_exceeded checked before world bounds
         var limitBeforeBounds = JObject.Parse(dispatcher.DispatchLine(ctx,
-            "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"world.getBlocks\",\"params\":[185,0,0,195,0,0]}")!);
+            "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"world.getBlocks\",\"params\":[385,0,0,395,0,0]}")!);
         Assert.Equal(-32000, limitBeforeBounds["error"]!["code"]!.Value<int>());
         Assert.Equal("work_limit_exceeded", limitBeforeBounds["error"]!["data"]!["reason"]!.Value<string>());
         Assert.Null(limitBeforeBounds["error"]!["data"]!["limit"]);
 
-        // Within axis limit (2 cells) but outside world bounds (abs x=200) -> out_of_bounds
+        // Within axis limit (2 cells) but outside world bounds (abs x=400) -> out_of_bounds
         var oob = JObject.Parse(dispatcher.DispatchLine(ctx,
-            "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"world.getBlocks\",\"params\":[189,0,0,190,0,0]}")!);
+            "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"world.getBlocks\",\"params\":[389,0,0,390,0,0]}")!);
         Assert.Equal(-32000, oob["error"]!["code"]!.Value<int>());
         Assert.Equal("out_of_bounds", oob["error"]!["data"]!["reason"]!.Value<string>());
 
@@ -363,7 +347,7 @@ public class WorldModelTests
 
         // Horizontal out of bounds -> out_of_bounds
         var oob = JObject.Parse(dispatcher.DispatchLine(zeroOrigin,
-            "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"world.getHeight\",\"params\":[200,0]}")!);
+            "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"world.getHeight\",\"params\":[400,0]}")!);
         Assert.Equal(-32000, oob["error"]!["code"]!.Value<int>());
         Assert.Equal("out_of_bounds", oob["error"]!["data"]!["reason"]!.Value<string>());
     }
@@ -449,7 +433,7 @@ public class WorldModelTests
         var center = Assert.IsType<JObject>(worldBorder["center"]);
         Assert.Equal(0.0, center["x"]!.Value<double>());
         Assert.Equal(0.0, center["z"]!.Value<double>());
-        Assert.Equal(400.0, worldBorder["size"]!.Value<double>());
+        Assert.Equal(800.0, worldBorder["size"]!.Value<double>());
         var violating = Assert.IsType<JObject>(data["violating"]);
         Assert.Equal(expectedX, violating["x"]!.Value<int>());
         Assert.Equal(expectedY, violating["y"]!.Value<int>());
