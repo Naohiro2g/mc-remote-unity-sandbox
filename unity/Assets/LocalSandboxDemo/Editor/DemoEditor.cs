@@ -203,8 +203,9 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 ValidatePlayerPoseJson();
                 ValidateWorldBoundsWallAndVoidRespawn(demo, physics);
                 ValidateRightHandedOrientationAndNorthCamera(demo);
+                ValidateIncremental20kBlockCoalescing(demo, physics);
 
-                Debug.Log("LOCAL_SANDBOX_VALIDATION_PASS: right-handed north view, negative/relative coordinates, 5x5 plots, 800x800 XZ wall & Y=-100 respawn, playerPose JSON, 38-material palette, warp, highlight, dug terrain, six hit faces, ground, replace/remove, 16m HUD target, scene reset");
+                Debug.Log("LOCAL_SANDBOX_VALIDATION_PASS: right-handed north view, negative/relative coordinates, 5x5 plots, 800x800 XZ wall & Y=-100 respawn, playerPose JSON, 38-material palette, 20k coalescing, warp, highlight, dug terrain, six hit faces, ground, replace/remove, 16m HUD target, scene reset");
             }
             finally
             {
@@ -283,6 +284,30 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 "parse negative playerPose json: " + negZeroJson);
             Require(!negZeroJson.Contains("-0,"), "negative zero normalized to 0");
             Require(Mathf.Abs(pos2.x) < 0.001f && Mathf.Abs(yaw2) < 0.001f && Mathf.Abs(pitch2 - (-30.25f)) < 0.001f, "playerPose fractional pitch roundtrip");
+        }
+
+        private static void ValidateIncremental20kBlockCoalescing(LocalSandboxDemo demo, PhysicsScene physics)
+        {
+            demo.Blocks.Clear();
+            // Place 20,000 (40 x 5 x 100) adjacent 1x1x1 blocks incrementally and verify 16x16x16 chunk coalescing
+            for (int x = 180; x < 220; x++)
+            for (int y = 63; y < 68; y++)
+            for (int z = 150; z < 250; z++)
+            {
+                var cell = new Vector3Int(x, y, z);
+                demo.Blocks.ApplyBox(cell, cell, "minecraft:stone_bricks", trackPlacement: false, countAsModified: true, deferFlush: true);
+            }
+            demo.Blocks.FlushDirtyChunks();
+            Physics.SyncTransforms();
+
+            Require(demo.Blocks.Count == 20000, $"20k blocks count expected 20000, got {demo.Blocks.Count}");
+            Require(demo.Blocks.NonTerrainBoxCount <= 64, $"20k incremental blocks coalesced to {demo.Blocks.NonTerrainBoxCount} boxes (expected <= 64)");
+            Require(physics.Raycast(DemoCoordinates.McToUnityPos(new Vector3(200.5f, 80f, 200.5f)), Vector3.down, out var hit, 25f), "20k coalesced box raycast hit");
+            Require(DemoCoordinates.HitCell(hit) == new Vector3Int(200, 67, 200), "20k coalesced box top cell");
+
+            demo.Populate(false);
+            Physics.SyncTransforms();
+            Require(demo.Blocks.Count == 120, "scene reset after 20k coalescing validation");
         }
 
         private static void ValidateWorldBoundsWallAndVoidRespawn(LocalSandboxDemo demo, PhysicsScene physics)

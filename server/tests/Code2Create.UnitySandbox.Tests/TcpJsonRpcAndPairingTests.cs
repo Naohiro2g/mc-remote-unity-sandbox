@@ -248,14 +248,14 @@ public class TcpJsonRpcAndPairingTests
         }
 
         // 2. Incompatible versions -> protocol_mismatch (-32000, data.server & data.client_requires) & closes
-        foreach (string badProtocol in new[] { "23.0.0", "23.2.1", "23.3.0", "22.0.0", "25.0.0", "24.1.0", "not-semver" })
+        foreach (string badProtocol in new[] { "23.0.0", "23.2.1", "23.3.0", "22.0.0", "25.0.0", "24.2.0", "not-semver" })
         {
             using var rpc = await TcpRpcClient.ConnectAsync(tcpPort, cts.Token);
             var resp = await rpc.CallAsync(1, "hello", new JObject { ["protocol"] = badProtocol }, cts.Token);
             Assert.Equal(-32000, resp["error"]!["code"]!.Value<int>());
             var data = Assert.IsType<JObject>(resp["error"]!["data"]);
             Assert.Equal("protocol_mismatch", data["reason"]!.Value<string>());
-            Assert.Equal("24.0.0", data["server"]!.Value<string>());
+            Assert.Equal("24.1.0", data["server"]!.Value<string>());
             Assert.Equal(badProtocol, data["client_requires"]!.Value<string>());
             await rpc.ExpectEofAsync(cts.Token);
         }
@@ -311,7 +311,7 @@ public class TcpJsonRpcAndPairingTests
             await rpc.ExpectEofAsync(cts.Token);
         }
 
-        foreach (string compatProtocol in new[] { "24.0.0" })
+        foreach (string compatProtocol in new[] { "24.0.0", "24.1.0" })
         {
             using var rpc = await TcpRpcClient.ConnectAsync(tcpPort, cts.Token);
             var resp = await rpc.CallAsync(1, "hello", new JObject
@@ -319,7 +319,7 @@ public class TcpJsonRpcAndPairingTests
                 ["protocol"] = compatProtocol,
                 ["auth"] = new JObject { ["token"] = tokenRecord.Token }
             }, cts.Token);
-            Assert.Equal("24.0.0", resp["result"]!["protocol"]!.Value<string>());
+            Assert.Equal("24.1.0", resp["result"]!["protocol"]!.Value<string>());
         }
 
         // 5. Session token expires after 7200s
@@ -359,8 +359,8 @@ public class TcpJsonRpcAndPairingTests
         using (var http = new HttpClient())
         {
             var health = JObject.Parse(await http.GetStringAsync(httpUrl + "/healthz", cts.Token));
-            Assert.Equal("2400.1.0", health["version"]!.Value<string>());
-            Assert.Equal("24.0.0", health["protocol"]!.Value<string>());
+            Assert.Equal("2400.3.0", health["version"]!.Value<string>());
+            Assert.Equal("24.1.0", health["protocol"]!.Value<string>());
             Assert.Equal(tcpPort, health["tcpPort"]!.Value<int>());
         }
 
@@ -448,14 +448,28 @@ public class TcpJsonRpcAndPairingTests
             }, cts.Token);
 
             var hello = Assert.IsType<JObject>(helloResp["result"]);
-            Assert.Equal("24.0.0", hello["protocol"]!.Value<string>());
+            Assert.Equal("24.1.0", hello["protocol"]!.Value<string>());
             Assert.Equal("1.21.11", hello["mc_version"]!.Value<string>());
             Assert.Equal(new[] { "1.21.11" }, hello["supported_mc_versions"]!.ToObject<string[]>());
             Assert.Equal("mc-remote-unity-sandbox", hello["server"]?["name"]?.Value<string>());
             Assert.Equal(WorldConstants.DefaultServerVersion, hello["server"]?["version"]?.Value<string>());
             Assert.Equal("minecraft:overworld", hello["dimension"]!.Value<string>());
             Assert.Equal(new[] { 200, 0, 200 }, hello["origin"]!.ToObject<int[]>());
-            Assert.Equal(62, hello["world_constants"]!["y_sea"]!.Value<int>());
+            var worldConstants = Assert.IsType<JObject>(hello["world_constants"]);
+            Assert.Single(worldConstants.Properties());
+            Assert.Equal(62, worldConstants["y_sea"]!.Value<int>());
+            var dimConstantsMap = Assert.IsType<JObject>(hello["dimension_constants"]);
+            Assert.Single(dimConstantsMap.Properties());
+            var overworldConstants = Assert.IsType<JObject>(dimConstantsMap["minecraft:overworld"]);
+            Assert.Equal(8, overworldConstants.Properties().Count());
+            Assert.Equal(-64, overworldConstants["y_min"]!.Value<int>());
+            Assert.Equal(319, overworldConstants["y_max"]!.Value<int>());
+            Assert.Equal(-64, overworldConstants["y_steve_min"]!.Value<int>());
+            Assert.Equal(320, overworldConstants["y_steve_max"]!.Value<int>());
+            Assert.Equal(63, overworldConstants["y_ground"]!.Value<int>());
+            Assert.Equal(62, overworldConstants["y_sea"]!.Value<int>());
+            Assert.Equal(JTokenType.Null, overworldConstants["y_lava"]!.Type);
+            Assert.Equal(JTokenType.Null, overworldConstants["y_cloud"]!.Type);
             Assert.True(hello["permissions"]!["online"]!.Value<bool>());
             Assert.True(hello["permissions"]!["offline"]!.Value<bool>());
             Assert.Equal(1000, hello["permissions"]!["buildRange"]!.Value<int>());
@@ -1336,18 +1350,18 @@ public class TcpJsonRpcAndPairingTests
     public void DefaultConnectionLimitsMatchApprovedProductionValues()
     {
         var limits = new SandboxConnectionLimits();
-        Assert.Equal(64, limits.MaxTotalTcpConnections);
-        Assert.Equal(32, limits.MaxPreHelloTcpConnections);
-        Assert.Equal(32, limits.MaxPerIpTcpConnections);
+        Assert.Equal(128, limits.MaxTotalTcpConnections);
+        Assert.Equal(64, limits.MaxPreHelloTcpConnections);
+        Assert.Equal(64, limits.MaxPerIpTcpConnections);
         Assert.Equal(TimeSpan.FromSeconds(30), limits.PreHelloIdleTimeout);
         Assert.Equal(TimeSpan.FromSeconds(180), limits.PreHelloDeadline);
         Assert.True(limits.EnableTcpKeepAlive);
         Assert.Equal(60, limits.TcpKeepAliveTimeSeconds);
         Assert.Equal(30, limits.TcpKeepAliveIntervalSeconds);
         Assert.Equal(8, limits.TcpKeepAliveRetryCount);
-        Assert.Equal(20, limits.MaxPairBeginPerIpPerMinute);
+        Assert.Equal(60, limits.MaxPairBeginPerIpPerMinute);
         Assert.Equal(20, limits.MaxPairBeginGlobalPerSecond);
-        Assert.Equal(120, limits.MaxPairBeginGlobalPerMinute);
+        Assert.Equal(180, limits.MaxPairBeginGlobalPerMinute);
         Assert.Equal(128, limits.MaxPendingPairCodes);
         Assert.Equal(TimeSpan.FromSeconds(60), limits.ExpiredPairRetentionGrace);
         Assert.Equal(256, limits.MaxTotalPairEntries);
@@ -1918,5 +1932,145 @@ public class TcpJsonRpcAndPairingTests
             {
             }
         }
+    }
+
+    [Fact]
+    public async Task TrustedProxyIpBypassesPerIpTcpAndPairBeginLimitsWhileRespectingGlobalCaps()
+    {
+        var clock = new TestClock();
+        await using var app = SandboxServerApp.Build(new SandboxServerOptions
+        {
+            ListenUrl = "http://127.0.0.1:0",
+            TcpListenPort = 0,
+            Clock = () => clock.UtcNow,
+            Limits = new SandboxConnectionLimits
+            {
+                MaxTotalTcpConnections = 5,
+                MaxPreHelloTcpConnections = 5,
+                MaxPerIpTcpConnections = 2,
+                MaxPairBeginPerIpPerMinute = 2,
+                MaxPairBeginGlobalPerSecond = 20,
+                MaxPairBeginGlobalPerMinute = 4,
+                TrustedProxyIps = SandboxConnectionLimits.ParseTrustedProxyIps("::ffff:127.0.0.1")
+            }
+        });
+
+        await app.StartAsync();
+        int tcpPort = app.Services.GetRequiredService<TcpJsonRpcServer>().BoundPort;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+
+        var held = new List<TcpRpcClient>();
+        try
+        {
+            // Trusted loopback proxy can hold more than MaxPerIpTcpConnections (2), up to MaxTotalTcpConnections (5)
+            for (int i = 0; i < 4; i++)
+            {
+                var rpc = await TcpRpcClient.ConnectAsync(tcpPort, cts.Token);
+                held.Add(rpc);
+                var begin = await rpc.CallAsync(1, "auth.pairBegin", new JObject { ["token_type"] = "session" }, cts.Token);
+                Assert.NotNull(begin["result"]!["pairing_id"]);
+            }
+
+            // Global MaxPairBeginGlobalPerMinute (4) still caps total pairBegin calls
+            using (var fifth = await TcpRpcClient.ConnectAsync(tcpPort, cts.Token))
+            {
+                held.Add(fifth);
+                string? raw = await fifth.TryCallRawAsync(1, "auth.pairBegin", new JObject { ["token_type"] = "session" }, cts.Token);
+                Assert.Null(raw);
+            }
+        }
+        finally
+        {
+            foreach (var c in held) c.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task UnpairedViewerChatEchoesOnlyToSenderWithoutBroadcastOrEventCapture()
+    {
+        var clock = new TestClock();
+        await using var app = SandboxServerApp.Build(new SandboxServerOptions
+        {
+            ListenUrl = "http://127.0.0.1:0",
+            TcpListenPort = 0,
+            Clock = () => clock.UtcNow
+        });
+
+        await app.StartAsync();
+        string httpUrl = app.Urls.First();
+        var world = app.Services.GetRequiredService<SandboxWorld>();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+
+        using var wsUnpaired = new ClientWebSocket();
+        await wsUnpaired.ConnectAsync(new Uri(httpUrl.Replace("http://", "ws://", StringComparison.Ordinal) + "/ws/sync?viewerId=viewer-unpaired"), cts.Token);
+        _ = await ReceiveWsJsonAsync(wsUnpaired, cts.Token); // snapshot
+
+        using var wsObserver = new ClientWebSocket();
+        await wsObserver.ConnectAsync(new Uri(httpUrl.Replace("http://", "ws://", StringComparison.Ordinal) + "/ws/sync?viewerId=viewer-observer"), cts.Token);
+        _ = await ReceiveWsJsonAsync(wsObserver, cts.Token); // snapshot
+
+        await SendWsJsonAsync(wsUnpaired, new JObject
+        {
+            ["type"] = "chat",
+            ["viewerId"] = "viewer-unpaired",
+            ["message"] = "anonymous-hello"
+        }, cts.Token);
+
+        var echo = await ReceiveWsJsonAsync(wsUnpaired, cts.Token);
+        Assert.Equal("chat", echo["type"]!.Value<string>());
+        Assert.Equal("local", echo["streamId"]!.Value<string>());
+        Assert.Equal("anonymous-hello", echo["message"]!.Value<string>());
+        Assert.Equal(0L, world.Seq);
+
+        // Observer must receive no broadcast; confirm by sending resync and checking first message is snapshot
+        await SendWsJsonAsync(wsObserver, new JObject
+        {
+            ["type"] = "resync",
+            ["viewerId"] = "viewer-observer"
+        }, cts.Token);
+        var nextOnObserver = await ReceiveWsJsonAsync(wsObserver, cts.Token);
+        Assert.Equal("snapshot", nextOnObserver["type"]!.Value<string>());
+
+        await wsUnpaired.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", cts.Token);
+        await wsObserver.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", cts.Token);
+    }
+
+    [Fact]
+    public async Task CustomBuildRangeEnforcesBuildRangeExceededErrorWithWireData()
+    {
+        await using var app = SandboxServerApp.Build(new SandboxServerOptions
+        {
+            ListenUrl = "http://127.0.0.1:0",
+            TcpListenPort = 0,
+            AuthEnforcement = false,
+            BuildRange = 48
+        });
+
+        await app.StartAsync();
+        int tcpPort = app.Services.GetRequiredService<TcpJsonRpcServer>().BoundPort;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+
+        using var rpc = await TcpRpcClient.ConnectAsync(tcpPort, cts.Token);
+        var hello = await rpc.CallAsync(1, "hello", new JObject
+        {
+            ["protocol"] = "24.1.0",
+            ["build"] = new JObject { ["origin"] = new JArray(100, 0, 100) }
+        }, cts.Token);
+        Assert.Equal(48, hello["result"]!["permissions"]!["buildRange"]!.Value<int>());
+
+        var err = await rpc.CallAsync(2, "world.setBlock", new JArray(49, 63, 0, new JObject
+        {
+            ["block_id"] = "minecraft:gold_block",
+            ["state"] = new JObject()
+        }), cts.Token);
+        Assert.Equal(-32000, err["error"]!["code"]!.Value<int>());
+        var data = Assert.IsType<JObject>(err["error"]!["data"]);
+        Assert.Equal("build_range_exceeded", data["reason"]!.Value<string>());
+        Assert.Equal(100, data["bounds"]!["center"]!["x"]!.Value<int>());
+        Assert.Equal(100, data["bounds"]!["center"]!["z"]!.Value<int>());
+        Assert.Equal(48, data["bounds"]!["build_range"]!.Value<int>());
+        Assert.Equal(149, data["violating"]!["x"]!.Value<int>());
+        Assert.Equal(63, data["violating"]!["y"]!.Value<int>());
+        Assert.Equal(100, data["violating"]!["z"]!.Value<int>());
     }
 }

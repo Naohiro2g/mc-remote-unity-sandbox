@@ -745,6 +745,7 @@ namespace Code2Create.UnitySandbox.Server.Sync
         private readonly int maxPerIpPerMinute;
         private readonly int maxGlobalPerSecond;
         private readonly int maxGlobalPerMinute;
+        private readonly IReadOnlySet<string> trustedProxyIps;
         private readonly Queue<DateTimeOffset> globalSecond = new Queue<DateTimeOffset>();
         private readonly Queue<DateTimeOffset> globalMinute = new Queue<DateTimeOffset>();
         private readonly Dictionary<string, Queue<DateTimeOffset>> perIp = new Dictionary<string, Queue<DateTimeOffset>>(StringComparer.Ordinal);
@@ -752,7 +753,8 @@ namespace Code2Create.UnitySandbox.Server.Sync
         public PairBeginRateLimiter(
             int maxPerIpPerMinute = 20,
             int maxGlobalPerSecond = 20,
-            int maxGlobalPerMinute = 120)
+            int maxGlobalPerMinute = 120,
+            IReadOnlySet<string>? trustedProxyIps = null)
         {
             if (maxPerIpPerMinute <= 0) throw new ArgumentOutOfRangeException(nameof(maxPerIpPerMinute));
             if (maxGlobalPerSecond <= 0) throw new ArgumentOutOfRangeException(nameof(maxGlobalPerSecond));
@@ -761,6 +763,7 @@ namespace Code2Create.UnitySandbox.Server.Sync
             this.maxPerIpPerMinute = maxPerIpPerMinute;
             this.maxGlobalPerSecond = maxGlobalPerSecond;
             this.maxGlobalPerMinute = maxGlobalPerMinute;
+            this.trustedProxyIps = trustedProxyIps ?? new HashSet<string>(StringComparer.Ordinal);
         }
 
         public int TrackedIpCount
@@ -774,11 +777,25 @@ namespace Code2Create.UnitySandbox.Server.Sync
         public bool TryAcquire(string? remoteIpKey, DateTimeOffset now)
         {
             string ipKey = string.IsNullOrEmpty(remoteIpKey) ? "unknown" : remoteIpKey;
+            bool isTrustedProxy = !string.IsNullOrEmpty(remoteIpKey) && trustedProxyIps.Contains(ipKey);
 
             lock (gate)
             {
                 PruneQueueLocked(globalSecond, now - SecondWindow);
                 PruneQueueLocked(globalMinute, now - MinuteWindow);
+
+                if (isTrustedProxy)
+                {
+                    if (globalSecond.Count >= maxGlobalPerSecond ||
+                        globalMinute.Count >= maxGlobalPerMinute)
+                    {
+                        return false;
+                    }
+
+                    globalSecond.Enqueue(now);
+                    globalMinute.Enqueue(now);
+                    return true;
+                }
 
                 Queue<DateTimeOffset>? ipQueue = null;
                 if (perIp.TryGetValue(ipKey, out var existing))

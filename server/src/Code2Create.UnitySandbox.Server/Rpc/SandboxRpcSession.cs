@@ -39,7 +39,7 @@ namespace Code2Create.UnitySandbox.Server.Rpc
         private readonly Func<DateTimeOffset> clock;
         private readonly bool authEnforcement;
         private readonly string serverName;
-        private readonly int buildRange;
+        private readonly int? buildRangeOverride;
         private readonly string serverVersion;
         private readonly PairBeginRateLimiter? pairBeginRateLimiter;
         private readonly string? remoteAddressKey;
@@ -75,7 +75,7 @@ namespace Code2Create.UnitySandbox.Server.Rpc
             this.clock = clock ?? (() => DateTimeOffset.UtcNow);
             this.authEnforcement = authEnforcement;
             this.serverName = string.IsNullOrEmpty(serverName) ? WorldConstants.DefaultServerName : serverName;
-            this.buildRange = buildRange;
+            this.buildRangeOverride = buildRange != world.BuildRange ? buildRange : null;
             this.serverVersion = string.IsNullOrWhiteSpace(serverVersion) ? WorldConstants.DefaultServerVersion : serverVersion;
             this.pairBeginRateLimiter = pairBeginRateLimiter;
             this.remoteAddressKey = remoteAddressKey;
@@ -449,6 +449,8 @@ namespace Code2Create.UnitySandbox.Server.Rpc
 
             string catalogHash = world.Registry.BuildCatalogResult()["catalogHash"]!.Value<string>()!;
 
+            int effectiveBuildRange = buildRangeOverride ?? world.BuildRange;
+
             return new JObject
             {
                 ["protocol"] = WorldConstants.ProtocolVersion,
@@ -459,6 +461,20 @@ namespace Code2Create.UnitySandbox.Server.Rpc
                 {
                     ["y_sea"] = WorldConstants.YSea
                 },
+                ["dimension_constants"] = new JObject
+                {
+                    [WorldConstants.DefaultDimension] = new JObject
+                    {
+                        ["y_min"] = WorldConstants.YMin,
+                        ["y_max"] = WorldConstants.YMax,
+                        ["y_steve_min"] = WorldConstants.YSteveMin,
+                        ["y_steve_max"] = WorldConstants.YSteveMax,
+                        ["y_ground"] = WorldConstants.YGround,
+                        ["y_sea"] = WorldConstants.YSea,
+                        ["y_lava"] = JValue.CreateNull(),
+                        ["y_cloud"] = JValue.CreateNull()
+                    }
+                },
                 ["session"] = sessionId,
                 ["player"] = playerUuid,
                 ["dimension"] = dimension,
@@ -467,7 +483,7 @@ namespace Code2Create.UnitySandbox.Server.Rpc
                 {
                     ["online"] = true,
                     ["offline"] = true,
-                    ["buildRange"] = buildRange
+                    ["buildRange"] = effectiveBuildRange
                 },
                 ["server"] = new JObject
                 {

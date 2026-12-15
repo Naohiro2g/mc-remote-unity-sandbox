@@ -1,8 +1,8 @@
 THIRD-PARTY NOTICES AND LICENSES
 mc-remote-unity-sandbox
 
-This distribution (container image / WebGL build) includes the following
-first-party and third-party components.
+This distribution (container image / WebGL build / self-contained LAN package) includes
+the following first-party and third-party components.
 
 ================================================================================
 1. mc-remote-unity-sandbox (First-Party Server, World Model, Scripts & Unity Demo)
@@ -157,9 +157,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ================================================================================
 4. .NET Runtime / ASP.NET Core Runtime 9.0 & Base Container Packages
 ================================================================================
-.NET and ASP.NET Core Runtime libraries are licensed under the MIT License
+.NET and ASP.NET Core Runtime libraries (including self-contained runtime binaries
+bundled in LAN packages) are licensed under the MIT License
 (Copyright (c) .NET Foundation and Contributors).
-Debian base OS packages in the container runtime image retain their respective
+In container runtime images, Debian base OS packages retain their respective
 copyright notices under /usr/share/doc/*/copyright inside the image.
 
 ================================================================================

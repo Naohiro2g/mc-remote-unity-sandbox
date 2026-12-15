@@ -170,7 +170,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
             CreateTargetOutline();
             RefreshTargetOutline();
 
-            string ver = string.IsNullOrEmpty(Application.version) ? "2400.1.0" : Application.version;
+            string ver = string.IsNullOrEmpty(Application.version) ? "2400.3.0" : Application.version;
             AddChatLine(DemoText.WelcomeMessage(currentLang, ver));
         }
 
@@ -398,8 +398,9 @@ namespace Code2Create.UnitySandbox.LocalDemo
             for (int i = 0; i < snap.Regions.Count; i++)
             {
                 var r = snap.Regions[i];
-                blocks.ApplyBox(r.Min, r.Max, r.BlockId, r.Snowy, r.Unstable, trackPlacement: false, countAsModified: true);
+                blocks.ApplyBox(r.Min, r.Max, r.BlockId, r.Snowy, r.Unstable, trackPlacement: false, countAsModified: true, deferFlush: true);
             }
+            blocks.FlushDirtyChunks();
             Physics.SyncTransforms();
             ApplyActiveStream(snap.ActiveStream);
             layoutName = $"同期ワールド (epoch {snap.WorldEpoch} / seq {snap.Seq})";
@@ -410,8 +411,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
         {
             if (delta.Region == null) return;
             var r = delta.Region;
-            blocks.ApplyBox(r.Min, r.Max, r.BlockId, r.Snowy, r.Unstable, trackPlacement: true, countAsModified: true);
-            Physics.SyncTransforms();
+            blocks.ApplyBox(r.Min, r.Max, r.BlockId, r.Snowy, r.Unstable, trackPlacement: true, countAsModified: true, deferFlush: true);
             layoutName = $"同期ワールド (epoch {delta.WorldEpoch} / seq {delta.Seq})";
         }
 
@@ -529,6 +529,10 @@ namespace Code2Create.UnitySandbox.LocalDemo
         {
             blocks?.UpdateHighlight(Time.unscaledDeltaTime);
             syncClient?.Tick(Time.unscaledTime);
+            if (blocks != null && blocks.FlushDirtyChunks())
+            {
+                Physics.SyncTransforms();
+            }
 
 #if UNITY_WEBGL && !UNITY_EDITOR
             string submitted;

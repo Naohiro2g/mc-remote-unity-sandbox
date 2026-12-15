@@ -15,10 +15,13 @@ namespace Code2Create.UnitySandbox.World
 
         private readonly object gate = new object();
         private readonly Dictionary<ChunkKey, BlockValue?[]> modifiedChunks = new Dictionary<ChunkKey, BlockValue?[]>();
+        private volatile int maxSetBlocksVolume;
+        private volatile int buildRange;
 
         public SandboxBlockRegistry Registry { get; }
         public InitialTerrain Terrain { get; }
-        public int MaxSetBlocksVolume { get; }
+        public int MaxSetBlocksVolume => maxSetBlocksVolume;
+        public int BuildRange => buildRange;
 
         public long WorldEpoch { get; private set; } = 1;
         public long Seq { get; private set; }
@@ -30,11 +33,25 @@ namespace Code2Create.UnitySandbox.World
         public SandboxWorld(
             SandboxBlockRegistry? registry = null,
             EasterEggMode easterEggMode = EasterEggMode.PlotOriginColumnsAtTens,
-            int maxSetBlocksVolume = WorldConstants.DefaultMaxSetBlocksVolume)
+            int maxSetBlocksVolume = WorldConstants.DefaultMaxSetBlocksVolume,
+            int buildRange = WorldConstants.DefaultBuildRange)
         {
             Registry = registry ?? SandboxBlockRegistry.CreateBasic();
             Terrain = new InitialTerrain(Registry, easterEggMode);
-            MaxSetBlocksVolume = maxSetBlocksVolume > 0 ? maxSetBlocksVolume : throw new ArgumentOutOfRangeException(nameof(maxSetBlocksVolume));
+            this.maxSetBlocksVolume = maxSetBlocksVolume > 0 ? maxSetBlocksVolume : throw new ArgumentOutOfRangeException(nameof(maxSetBlocksVolume));
+            this.buildRange = buildRange >= 0 ? buildRange : throw new ArgumentOutOfRangeException(nameof(buildRange));
+        }
+
+        public void SetMaxSetBlocksVolume(int value)
+        {
+            if (value <= 0) throw new ArgumentOutOfRangeException(nameof(value));
+            maxSetBlocksVolume = value;
+        }
+
+        public void SetBuildRange(int value)
+        {
+            if (value < 0) throw new ArgumentOutOfRangeException(nameof(value));
+            buildRange = value;
         }
 
         public int ModifiedCellCount
@@ -72,6 +89,7 @@ namespace Code2Create.UnitySandbox.World
             if (context == null) throw new ArgumentNullException(nameof(context));
             var abs = context.Origin + new Int3(relX, relY, relZ);
             ValidateCoordinateBounds(abs);
+            ValidateBuildRange(context.Origin, abs);
             var resolved = Registry.ResolveAndValidate(blockSpecToken, "params[3]");
 
             WorldBlockDeltaEvent? emitted;
@@ -90,6 +108,7 @@ namespace Code2Create.UnitySandbox.World
             if (context == null) throw new ArgumentNullException(nameof(context));
             var abs = context.Origin + new Int3(relX, relY, relZ);
             ValidateCoordinateBounds(abs);
+            ValidateBuildRange(context.Origin, abs);
 
             lock (gate)
             {
@@ -105,11 +124,14 @@ namespace Code2Create.UnitySandbox.World
 
             ValidateCoordinateBounds(abs1);
             ValidateCoordinateBounds(abs2);
+            ValidateBuildRange(context.Origin, abs1);
+            ValidateBuildRange(context.Origin, abs2);
 
             var box = WorldBox.FromEndpoints(abs1, abs2);
-            if (box.Volume > MaxSetBlocksVolume)
+            int currentMaxSetBlocksVolume = maxSetBlocksVolume;
+            if (box.Volume > currentMaxSetBlocksVolume)
             {
-                throw new SandboxOperationException(SandboxProtocolError.BlockCountLimitExceeded(box.Volume, MaxSetBlocksVolume));
+                throw new SandboxOperationException(SandboxProtocolError.BlockCountLimitExceeded(box.Volume, currentMaxSetBlocksVolume));
             }
 
             var resolved = Registry.ResolveAndValidate(blockSpecToken, "params[6]");
@@ -177,6 +199,8 @@ namespace Code2Create.UnitySandbox.World
 
             ValidateCoordinateBounds(absMin);
             ValidateCoordinateBounds(absMax);
+            ValidateBuildRange(context.Origin, new Int3(absMin.X, context.Origin.Y, absMin.Z));
+            ValidateBuildRange(context.Origin, new Int3(absMax.X, context.Origin.Y, absMax.Z));
 
             var result = new List<BlockValue>((int)(lenX * lenY * lenZ));
             lock (gate)
@@ -215,6 +239,7 @@ namespace Code2Create.UnitySandbox.World
                 throw new SandboxOperationException(
                     SandboxProtocolError.OutOfBounds(new Int3(absX, context.Origin.Y, absZ)));
             }
+            ValidateBuildRange(context.Origin, new Int3(absX, context.Origin.Y, absZ));
 
             int startY = WorldConstants.YMax;
             if (relMaxY.HasValue)
@@ -300,6 +325,15 @@ namespace Code2Create.UnitySandbox.World
             if (!WorldConstants.IsInBounds(abs))
             {
                 throw new SandboxOperationException(SandboxProtocolError.OutOfBounds(abs));
+            }
+        }
+
+        private void ValidateBuildRange(Int3 origin, Int3 abs)
+        {
+            int range = buildRange;
+            if (Math.Abs((long)abs.X - origin.X) > range || Math.Abs((long)abs.Z - origin.Z) > range)
+            {
+                throw new SandboxOperationException(SandboxProtocolError.BuildRangeExceeded(origin, range, abs));
             }
         }
 
