@@ -426,9 +426,10 @@ namespace Code2Create.UnitySandbox.Server.Tcp
             lock (admissionGate)
             {
                 activePerIpCount.TryGetValue(ipKey, out int ipCount);
+                bool isTrustedProxy = limits.IsTrustedProxyIp(ipKey);
                 if (activeTotalCount >= limits.MaxTotalTcpConnections ||
                     activePreHelloCount >= limits.MaxPreHelloTcpConnections ||
-                    ipCount >= limits.MaxPerIpTcpConnections)
+                    (!isTrustedProxy && ipCount >= limits.MaxPerIpTcpConnections))
                 {
                     lease = null;
                     return false;

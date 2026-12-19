@@ -6,9 +6,16 @@ namespace Code2Create.UnitySandbox.LocalDemo
 {
     internal sealed class DemoBlocks
     {
+        private const int ChunkSize = 16;
+        private const int ChunkCellCount = ChunkSize * ChunkSize * ChunkSize;
+
         private readonly Transform parent;
         private readonly DemoPalette palette;
-        private readonly List<BoxEntry> boxes = new List<BoxEntry>();
+        private readonly List<BoxEntry> terrainBoxes = new List<BoxEntry>();
+        private readonly Dictionary<Vector3Int, CellEntry[]> nonTerrainChunks = new Dictionary<Vector3Int, CellEntry[]>();
+        private readonly Dictionary<Vector3Int, List<BoxEntry>> chunkVisuals = new Dictionary<Vector3Int, List<BoxEntry>>();
+        private readonly HashSet<Vector3Int> dirtyChunks = new HashSet<Vector3Int>();
+        private readonly bool[] coalesceVisited = new bool[ChunkCellCount];
         private readonly HashSet<Vector3Int> revealedEggCenters = new HashSet<Vector3Int>();
 
         private const float HighlightDurationSeconds = 0.5f;
@@ -20,6 +27,18 @@ namespace Code2Create.UnitySandbox.LocalDemo
         internal int Count { get; private set; }
         internal Vector3Int? LastPlacedCell { get; private set; }
         internal bool IsHighlightActive => highlightCube != null && highlightCube.activeSelf;
+        internal int NonTerrainBoxCount
+        {
+            get
+            {
+                int total = 0;
+                foreach (var list in chunkVisuals.Values)
+                {
+                    total += list.Count;
+                }
+                return total;
+            }
+        }
         internal bool HighlightEnabled
         {
             get => highlightEnabled;
@@ -49,21 +68,21 @@ namespace Code2Create.UnitySandbox.LocalDemo
             revealedEggCenters.Clear();
 
             // 1.21.11準拠の初期地形: y=59..-64 石、y=61..60 土、各区画[-48..48]のy=62は草（区画間と外周はy=61の土を露出）
-            AddBoxInternal(
+            terrainBoxes.Add(CreateBoxEntry(
                 new Vector3Int(DemoCoordinates.WorldMinX, -64, DemoCoordinates.WorldMinZ),
                 new Vector3Int(DemoCoordinates.WorldMaxX, 59, DemoCoordinates.WorldMaxZ),
-                "minecraft:stone", false, false, true);
-            AddBoxInternal(
+                "minecraft:stone", false, false, true));
+            terrainBoxes.Add(CreateBoxEntry(
                 new Vector3Int(DemoCoordinates.WorldMinX, 60, DemoCoordinates.WorldMinZ),
                 new Vector3Int(DemoCoordinates.WorldMaxX, 61, DemoCoordinates.WorldMaxZ),
-                "minecraft:dirt", false, false, true);
+                "minecraft:dirt", false, false, true));
 
             for (int plotIndex = 0; plotIndex < DemoCoordinates.PlotCount; plotIndex++)
             {
                 var origin = DemoCoordinates.PlotOrigin(plotIndex);
                 var plotMin = new Vector3Int(origin.x - 48, 62, origin.z - 48);
                 var plotMax = new Vector3Int(origin.x + 48, 62, origin.z + 48);
-                AddBoxInternal(plotMin, plotMax, "minecraft:grass_block", false, false, true);
+                terrainBoxes.Add(CreateBoxEntry(plotMin, plotMax, "minecraft:grass_block", false, false, true));
             }
         }
 
@@ -80,7 +99,8 @@ namespace Code2Create.UnitySandbox.LocalDemo
             bool snowy = false,
             bool unstable = false,
             bool trackPlacement = true,
-            bool countAsModified = true)
+            bool countAsModified = true,
+            bool deferFlush = false)
         {
             NormalizeBounds(ref min, ref max);
             bool isAir = string.Equals(blockId, "minecraft:air", StringComparison.Ordinal);
@@ -90,18 +110,111 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 RevealNearbyEasterEggs(min, max);
             }
 
-            CarveBox(min, max, countAsModified);
-
-            GameObject created = null;
-            if (!isAir)
+            if (min.y <= 62)
             {
-                created = AddBoxInternal(min, max, blockId, snowy, unstable, isTerrain: false);
-                if (countAsModified)
-                {
-                    Count += BoxVolume(min, max);
-                }
+                var terrainMax = new Vector3Int(max.x, Mathf.Min(max.y, 62), max.z);
+                CarveTerrainBox(min, terrainMax);
+            }
 
-                if (trackPlacement)
+            int minCx = FloorDiv(min.x, ChunkSize);
+            int maxCx = FloorDiv(max.x, ChunkSize);
+            int minCy = FloorDiv(min.y, ChunkSize);
+            int maxCy = FloorDiv(max.y, ChunkSize);
+            int minCz = FloorDiv(min.z, ChunkSize);
+            int maxCz = FloorDiv(max.z, ChunkSize);
+
+            for (int cx = minCx; cx <= maxCx; cx++)
+            for (int cy = minCy; cy <= maxCy; cy++)
+            for (int cz = minCz; cz <= maxCz; cz++)
+            {
+                var chunkKey = new Vector3Int(cx, cy, cz);
+                int baseX = cx * ChunkSize;
+                int baseY = cy * ChunkSize;
+                int baseZ = cz * ChunkSize;
+
+                int lx0 = Mathf.Max(0, min.x - baseX);
+                int lx1 = Mathf.Min(ChunkSize - 1, max.x - baseX);
+                int ly0 = Mathf.Max(0, min.y - baseY);
+                int ly1 = Mathf.Min(ChunkSize - 1, max.y - baseY);
+                int lz0 = Mathf.Max(0, min.z - baseZ);
+                int lz1 = Mathf.Min(ChunkSize - 1, max.z - baseZ);
+
+                if (isAir)
+                {
+                    if (!nonTerrainChunks.TryGetValue(chunkKey, out var cells))
+                    {
+                        continue;
+                    }
+
+                    bool changed = false;
+                    for (int lx = lx0; lx <= lx1; lx++)
+                    for (int ly = ly0; ly <= ly1; ly++)
+                    for (int lz = lz0; lz <= lz1; lz++)
+                    {
+                        int idx = LocalIndex(lx, ly, lz);
+                        if (!cells[idx].IsOccupied) continue;
+                        if (cells[idx].Counted)
+                        {
+                            Count = Math.Max(0, Count - 1);
+                        }
+                        cells[idx] = default;
+                        changed = true;
+                    }
+
+                    if (changed)
+                    {
+                        dirtyChunks.Add(chunkKey);
+                        if (!HasAnyOccupiedCell(cells))
+                        {
+                            nonTerrainChunks.Remove(chunkKey);
+                        }
+                    }
+                }
+                else
+                {
+                    if (!nonTerrainChunks.TryGetValue(chunkKey, out var cells))
+                    {
+                        cells = new CellEntry[ChunkCellCount];
+                        nonTerrainChunks[chunkKey] = cells;
+                    }
+
+                    bool changed = false;
+                    for (int lx = lx0; lx <= lx1; lx++)
+                    for (int ly = ly0; ly <= ly1; ly++)
+                    for (int lz = lz0; lz <= lz1; lz++)
+                    {
+                        int idx = LocalIndex(lx, ly, lz);
+                        var prev = cells[idx];
+                        if (prev.IsOccupied && prev.Counted)
+                        {
+                            Count = Math.Max(0, Count - 1);
+                        }
+                        if (countAsModified)
+                        {
+                            Count++;
+                        }
+
+                        if (!prev.IsOccupied ||
+                            !string.Equals(prev.BlockId, blockId, StringComparison.Ordinal) ||
+                            prev.Snowy != snowy ||
+                            prev.Unstable != unstable)
+                        {
+                            changed = true;
+                        }
+
+                        cells[idx] = new CellEntry(blockId, snowy, unstable, countAsModified);
+                    }
+
+                    if (changed)
+                    {
+                        dirtyChunks.Add(chunkKey);
+                    }
+                }
+            }
+
+            if (trackPlacement)
+            {
+                if (!isAir)
                 {
                     LastPlacedCell = new Vector3Int(
                         (min.x + max.x) / 2,
@@ -112,21 +225,79 @@ namespace Code2Create.UnitySandbox.LocalDemo
                         ShowHighlight(min, max);
                     }
                 }
-            }
-            else if (trackPlacement)
-            {
-                LastPlacedCell = new Vector3Int(
-                    (min.x + max.x) / 2,
-                    min.y,
-                    (min.z + max.z) / 2);
+                else
+                {
+                    LastPlacedCell = new Vector3Int(
+                        (min.x + max.x) / 2,
+                        min.y,
+                        (min.z + max.z) / 2);
+                }
             }
 
-            return created;
+            if (deferFlush)
+            {
+                return null;
+            }
+
+            FlushDirtyChunks();
+            return isAir ? null : FindChunkVisualContaining(min);
+        }
+
+        internal bool FlushDirtyChunks()
+        {
+            if (dirtyChunks.Count == 0)
+            {
+                return false;
+            }
+
+            foreach (var chunkKey in dirtyChunks)
+            {
+                if (chunkVisuals.TryGetValue(chunkKey, out var existingList))
+                {
+                    ReleaseBoxList(existingList);
+                    chunkVisuals.Remove(chunkKey);
+                }
+
+                if (!nonTerrainChunks.TryGetValue(chunkKey, out var cells))
+                {
+                    continue;
+                }
+
+                var rebuilt = CoalesceChunkBoxes(chunkKey, cells);
+                if (rebuilt.Count > 0)
+                {
+                    chunkVisuals[chunkKey] = rebuilt;
+                }
+            }
+
+            dirtyChunks.Clear();
+            return true;
         }
 
         internal bool Remove(Vector3Int cell)
         {
-            return CarveBox(cell, cell, countAsModified: true) > 0;
+            var chunkKey = new Vector3Int(
+                FloorDiv(cell.x, ChunkSize),
+                FloorDiv(cell.y, ChunkSize),
+                FloorDiv(cell.z, ChunkSize));
+            int lx = cell.x - chunkKey.x * ChunkSize;
+            int ly = cell.y - chunkKey.y * ChunkSize;
+            int lz = cell.z - chunkKey.z * ChunkSize;
+            int idx = LocalIndex(lx, ly, lz);
+
+            bool removedNonTerrain = nonTerrainChunks.TryGetValue(chunkKey, out var cells) && cells[idx].IsOccupied;
+            bool removedTerrain = false;
+
+            if (removedNonTerrain)
+            {
+                ApplyBox(cell, cell, "minecraft:air", trackPlacement: false, countAsModified: true, deferFlush: false);
+            }
+            else if (cell.y <= 62)
+            {
+                removedTerrain = CarveTerrainBox(cell, cell) > 0;
+            }
+
+            return removedNonTerrain || removedTerrain;
         }
 
         internal void Clear()
@@ -196,8 +367,8 @@ namespace Code2Create.UnitySandbox.LocalDemo
                     string eggBlock = EasterEggBlockForY(y);
                     var plateMin = new Vector3Int(origin.x - 1, y, origin.z - 1);
                     var plateMax = new Vector3Int(origin.x + 1, y, origin.z + 1);
-                    CarveBox(plateMin, plateMax, countAsModified: false);
-                    AddBoxInternal(plateMin, plateMax, eggBlock, false, false, isTerrain: true);
+                    CarveTerrainBox(plateMin, plateMax);
+                    terrainBoxes.Add(CreateBoxEntry(plateMin, plateMax, eggBlock, false, false, isTerrain: true));
                 }
             }
         }
@@ -224,53 +395,161 @@ namespace Code2Create.UnitySandbox.LocalDemo
             }
         }
 
-        private int CarveBox(Vector3Int cutMin, Vector3Int cutMax, bool countAsModified)
+        private int CarveTerrainBox(Vector3Int cutMin, Vector3Int cutMax)
         {
             int removedCells = 0;
-            for (int i = boxes.Count - 1; i >= 0; i--)
+            for (int i = terrainBoxes.Count - 1; i >= 0; i--)
             {
-                var existing = boxes[i];
+                var existing = terrainBoxes[i];
                 if (!Intersects(existing.Min, existing.Max, cutMin, cutMax, out var ixMin, out var ixMax))
                 {
                     continue;
                 }
 
-                int overlapVolume = BoxVolume(ixMin, ixMax);
-                removedCells += overlapVolume;
-                if (countAsModified && !existing.IsTerrain)
-                {
-                    Count = Math.Max(0, Count - overlapVolume);
-                }
-
+                removedCells += BoxVolume(ixMin, ixMax);
                 existing.Visual.SetActive(false);
                 DemoPalette.Release(existing.Visual);
-                boxes.RemoveAt(i);
+                terrainBoxes.RemoveAt(i);
 
-                AddSplitRemains(existing, ixMin, ixMax);
+                AddSplitTerrainRemains(existing, ixMin, ixMax);
             }
             return removedCells;
         }
 
-        private void AddSplitRemains(BoxEntry orig, Vector3Int ixMin, Vector3Int ixMax)
+        private void AddSplitTerrainRemains(BoxEntry orig, Vector3Int ixMin, Vector3Int ixMax)
         {
             Vector3Int min = orig.Min;
             Vector3Int max = orig.Max;
 
             if (min.x < ixMin.x)
-                AddBoxInternal(new Vector3Int(min.x, min.y, min.z), new Vector3Int(ixMin.x - 1, max.y, max.z), orig.BlockId, orig.Snowy, orig.Unstable, orig.IsTerrain);
+                terrainBoxes.Add(CreateBoxEntry(new Vector3Int(min.x, min.y, min.z), new Vector3Int(ixMin.x - 1, max.y, max.z), orig.BlockId, orig.Snowy, orig.Unstable, orig.IsTerrain));
             if (ixMax.x < max.x)
-                AddBoxInternal(new Vector3Int(ixMax.x + 1, min.y, min.z), new Vector3Int(max.x, max.y, max.z), orig.BlockId, orig.Snowy, orig.Unstable, orig.IsTerrain);
+                terrainBoxes.Add(CreateBoxEntry(new Vector3Int(ixMax.x + 1, min.y, min.z), new Vector3Int(max.x, max.y, max.z), orig.BlockId, orig.Snowy, orig.Unstable, orig.IsTerrain));
             if (min.y < ixMin.y)
-                AddBoxInternal(new Vector3Int(ixMin.x, min.y, min.z), new Vector3Int(ixMax.x, ixMin.y - 1, max.z), orig.BlockId, orig.Snowy, orig.Unstable, orig.IsTerrain);
+                terrainBoxes.Add(CreateBoxEntry(new Vector3Int(ixMin.x, min.y, min.z), new Vector3Int(ixMax.x, ixMin.y - 1, max.z), orig.BlockId, orig.Snowy, orig.Unstable, orig.IsTerrain));
             if (ixMax.y < max.y)
-                AddBoxInternal(new Vector3Int(ixMin.x, ixMax.y + 1, min.z), new Vector3Int(ixMax.x, max.y, max.z), orig.BlockId, orig.Snowy, orig.Unstable, orig.IsTerrain);
+                terrainBoxes.Add(CreateBoxEntry(new Vector3Int(ixMin.x, ixMax.y + 1, min.z), new Vector3Int(ixMax.x, max.y, max.z), orig.BlockId, orig.Snowy, orig.Unstable, orig.IsTerrain));
             if (min.z < ixMin.z)
-                AddBoxInternal(new Vector3Int(ixMin.x, ixMin.y, min.z), new Vector3Int(ixMax.x, ixMax.y, ixMin.z - 1), orig.BlockId, orig.Snowy, orig.Unstable, orig.IsTerrain);
+                terrainBoxes.Add(CreateBoxEntry(new Vector3Int(ixMin.x, ixMin.y, min.z), new Vector3Int(ixMax.x, ixMax.y, ixMin.z - 1), orig.BlockId, orig.Snowy, orig.Unstable, orig.IsTerrain));
             if (ixMax.z < max.z)
-                AddBoxInternal(new Vector3Int(ixMin.x, ixMin.y, ixMax.z + 1), new Vector3Int(ixMax.x, ixMax.y, max.z), orig.BlockId, orig.Snowy, orig.Unstable, orig.IsTerrain);
+                terrainBoxes.Add(CreateBoxEntry(new Vector3Int(ixMin.x, ixMin.y, ixMax.z + 1), new Vector3Int(ixMax.x, ixMax.y, max.z), orig.BlockId, orig.Snowy, orig.Unstable, orig.IsTerrain));
         }
 
-        private GameObject AddBoxInternal(Vector3Int min, Vector3Int max, string blockId, bool snowy, bool unstable, bool isTerrain)
+        private List<BoxEntry> CoalesceChunkBoxes(Vector3Int chunkKey, CellEntry[] cells)
+        {
+            Array.Clear(coalesceVisited, 0, coalesceVisited.Length);
+            var output = new List<BoxEntry>();
+            int baseX = chunkKey.x * ChunkSize;
+            int baseY = chunkKey.y * ChunkSize;
+            int baseZ = chunkKey.z * ChunkSize;
+
+            for (int x = 0; x < ChunkSize; x++)
+            for (int y = 0; y < ChunkSize; y++)
+            for (int z = 0; z < ChunkSize; z++)
+            {
+                int startIdx = LocalIndex(x, y, z);
+                if (coalesceVisited[startIdx]) continue;
+                var seed = cells[startIdx];
+                if (!seed.IsOccupied) continue;
+
+                int maxZ = z;
+                while (maxZ + 1 < ChunkSize)
+                {
+                    int idx = LocalIndex(x, y, maxZ + 1);
+                    if (coalesceVisited[idx] || !seed.VisualEquals(cells[idx])) break;
+                    maxZ++;
+                }
+
+                int maxY = y;
+                while (maxY + 1 < ChunkSize)
+                {
+                    bool rowMatches = true;
+                    for (int iz = z; iz <= maxZ; iz++)
+                    {
+                        int idx = LocalIndex(x, maxY + 1, iz);
+                        if (coalesceVisited[idx] || !seed.VisualEquals(cells[idx]))
+                        {
+                            rowMatches = false;
+                            break;
+                        }
+                    }
+                    if (!rowMatches) break;
+                    maxY++;
+                }
+
+                int maxX = x;
+                while (maxX + 1 < ChunkSize)
+                {
+                    bool planeMatches = true;
+                    for (int iy = y; iy <= maxY && planeMatches; iy++)
+                    for (int iz = z; iz <= maxZ; iz++)
+                    {
+                        int idx = LocalIndex(maxX + 1, iy, iz);
+                        if (coalesceVisited[idx] || !seed.VisualEquals(cells[idx]))
+                        {
+                            planeMatches = false;
+                            break;
+                        }
+                    }
+                    if (!planeMatches) break;
+                    maxX++;
+                }
+
+                for (int ix = x; ix <= maxX; ix++)
+                for (int iy = y; iy <= maxY; iy++)
+                for (int iz = z; iz <= maxZ; iz++)
+                {
+                    coalesceVisited[LocalIndex(ix, iy, iz)] = true;
+                }
+
+                var boxMin = new Vector3Int(baseX + x, baseY + y, baseZ + z);
+                var boxMax = new Vector3Int(baseX + maxX, baseY + maxY, baseZ + maxZ);
+                output.Add(CreateBoxEntry(boxMin, boxMax, seed.BlockId, seed.Snowy, seed.Unstable, isTerrain: false));
+            }
+
+            return output;
+        }
+
+        private GameObject FindChunkVisualContaining(Vector3Int cell)
+        {
+            var chunkKey = new Vector3Int(
+                FloorDiv(cell.x, ChunkSize),
+                FloorDiv(cell.y, ChunkSize),
+                FloorDiv(cell.z, ChunkSize));
+            if (!chunkVisuals.TryGetValue(chunkKey, out var list)) return null;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var b = list[i];
+                if (cell.x >= b.Min.x && cell.x <= b.Max.x &&
+                    cell.y >= b.Min.y && cell.y <= b.Max.y &&
+                    cell.z >= b.Min.z && cell.z <= b.Max.z)
+                {
+                    return b.Visual;
+                }
+            }
+            return null;
+        }
+
+        private static bool HasAnyOccupiedCell(CellEntry[] cells)
+        {
+            for (int i = 0; i < cells.Length; i++)
+            {
+                if (cells[i].IsOccupied) return true;
+            }
+            return false;
+        }
+
+        private static int LocalIndex(int lx, int ly, int lz) => (lx * ChunkSize + ly) * ChunkSize + lz;
+
+        private static int FloorDiv(int a, int b)
+        {
+            int q = a / b;
+            int r = a % b;
+            if (r != 0 && ((a ^ b) < 0)) q--;
+            return q;
+        }
+
+        private BoxEntry CreateBoxEntry(Vector3Int min, Vector3Int max, string blockId, bool snowy, bool unstable, bool isTerrain)
         {
             DemoCoordinates.BoxCenterAndSize(min, max, out Vector3 center, out Vector3 size);
 
@@ -305,21 +584,32 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 if (col != null) col.enabled = false;
             }
 
-            boxes.Add(new BoxEntry(min, max, blockId, snowy, unstable, isTerrain, go));
-            return go;
+            return new BoxEntry(min, max, blockId, snowy, unstable, isTerrain, go);
         }
 
         private void ClearAllBoxes()
         {
-            for (int i = 0; i < boxes.Count; i++)
+            ReleaseBoxList(terrainBoxes);
+            terrainBoxes.Clear();
+            foreach (var list in chunkVisuals.Values)
             {
-                if (boxes[i].Visual != null)
+                ReleaseBoxList(list);
+            }
+            chunkVisuals.Clear();
+            nonTerrainChunks.Clear();
+            dirtyChunks.Clear();
+        }
+
+        private static void ReleaseBoxList(List<BoxEntry> list)
+        {
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (list[i].Visual != null)
                 {
-                    boxes[i].Visual.SetActive(false);
-                    DemoPalette.Release(boxes[i].Visual);
+                    list[i].Visual.SetActive(false);
+                    DemoPalette.Release(list[i].Visual);
                 }
             }
-            boxes.Clear();
         }
 
         private static bool Intersects(
@@ -401,6 +691,33 @@ namespace Code2Create.UnitySandbox.LocalDemo
         {
             internal Mesh Value;
             private void OnDestroy() => DemoPalette.Release(Value);
+        }
+
+        private struct CellEntry
+        {
+            public readonly string BlockId;
+            public readonly bool Snowy;
+            public readonly bool Unstable;
+            public readonly bool Counted;
+
+            public bool IsOccupied => BlockId != null;
+
+            public CellEntry(string blockId, bool snowy, bool unstable, bool counted)
+            {
+                BlockId = blockId;
+                Snowy = snowy;
+                Unstable = unstable;
+                Counted = counted;
+            }
+
+            public bool VisualEquals(in CellEntry other)
+            {
+                return IsOccupied &&
+                       other.IsOccupied &&
+                       string.Equals(BlockId, other.BlockId, StringComparison.Ordinal) &&
+                       Snowy == other.Snowy &&
+                       Unstable == other.Unstable;
+            }
         }
 
         private sealed class BoxEntry

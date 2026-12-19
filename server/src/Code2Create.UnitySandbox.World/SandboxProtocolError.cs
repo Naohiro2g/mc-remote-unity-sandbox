@@ -125,13 +125,15 @@ namespace Code2Create.UnitySandbox.World
             new SandboxProtocolError(-32000, "build range exceeded", "build_range_exceeded",
                 new Dictionary<string, object?>
                 {
-                    ["center"] = new Dictionary<string, object?>
+                    ["bounds"] = new Dictionary<string, object?>
                     {
-                        ["x"] = center.X,
-                        ["y"] = center.Y,
-                        ["z"] = center.Z
+                        ["center"] = new Dictionary<string, object?>
+                        {
+                            ["x"] = center.X,
+                            ["z"] = center.Z
+                        },
+                        ["build_range"] = buildRange
                     },
-                    ["build_range"] = buildRange,
                     ["violating"] = new Dictionary<string, object?>
                     {
                         ["x"] = violating.X,

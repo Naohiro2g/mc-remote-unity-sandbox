@@ -30,6 +30,7 @@ namespace Code2Create.UnitySandbox.Server.Sync
         private readonly Func<DateTimeOffset> clock;
         private readonly int maxMessageBytes;
         private readonly ConcurrentDictionary<string, SyncConnection> connections = new ConcurrentDictionary<string, SyncConnection>(StringComparer.Ordinal);
+        private readonly CancellationTokenSource hubStoppingCts = new CancellationTokenSource();
         private readonly object poseGate = new object();
         private readonly Dictionary<string, ViewerPoseEntry> viewerPoses = new Dictionary<string, ViewerPoseEntry>(StringComparer.Ordinal);
         private readonly object chatListenerGate = new object();
@@ -156,6 +157,8 @@ namespace Code2Create.UnitySandbox.Server.Sync
                 ViewerId = string.IsNullOrWhiteSpace(initialViewerId) ? null : initialViewerId.Trim()
             };
             connections[connId] = conn;
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, hubStoppingCts.Token);
+            CancellationToken loopToken = linkedCts.Token;
 
             try
             {
@@ -165,24 +168,27 @@ namespace Code2Create.UnitySandbox.Server.Sync
                 }
                 var initialSnapshot = world.GetSnapshot();
                 var initialActive = conn.ViewerId != null ? bindingStore.GetActiveStreamForViewer(conn.ViewerId) : null;
-                await conn.SendAsync(BuildSnapshotJson(initialSnapshot, initialActive), cancellationToken).ConfigureAwait(false);
+                await conn.SendAsync(BuildSnapshotJson(initialSnapshot, initialActive), loopToken).ConfigureAwait(false);
                 if (conn.ViewerId != null && TryBuildPersistedPoseJson(conn.ViewerId, out string initialPoseJson))
                 {
-                    await conn.SendAsync(initialPoseJson, cancellationToken).ConfigureAwait(false);
+                    await conn.SendAsync(initialPoseJson, loopToken).ConfigureAwait(false);
                 }
 
                 var buffer = new byte[16 * 1024];
-                while (socket.State == WebSocketState.Open && !cancellationToken.IsCancellationRequested)
+                while (socket.State == WebSocketState.Open && !loopToken.IsCancellationRequested)
                 {
-                    string? message = await ReceiveTextMessageAsync(socket, buffer, maxMessageBytes, cancellationToken).ConfigureAwait(false);
+                    string? message = await ReceiveTextMessageAsync(socket, buffer, maxMessageBytes, loopToken).ConfigureAwait(false);
                     if (message == null) break;
-                    await HandleClientMessageAsync(conn, message, cancellationToken).ConfigureAwait(false);
+                    await HandleClientMessageAsync(conn, message, loopToken).ConfigureAwait(false);
                 }
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (loopToken.IsCancellationRequested)
             {
             }
             catch (WebSocketException)
+            {
+            }
+            catch (ObjectDisposedException)
             {
             }
             finally
@@ -265,11 +271,26 @@ namespace Code2Create.UnitySandbox.Server.Sync
                     else if (!text.StartsWith("/", StringComparison.Ordinal))
                     {
                         var active = conn.ViewerId != null ? bindingStore.GetActiveStreamForViewer(conn.ViewerId) : null;
-                        string streamId = active?.StreamId ?? "viewer";
-                        world.PostChat(new StreamBuildContext(streamId), text);
-                        if (!string.IsNullOrEmpty(conn.ViewerId))
+                        if (active != null)
                         {
-                            NotifyViewerChatListeners(conn.ViewerId, text);
+                            world.PostChat(new StreamBuildContext(active.StreamId), text);
+                            if (!string.IsNullOrEmpty(conn.ViewerId))
+                            {
+                                NotifyViewerChatListeners(conn.ViewerId, text);
+                            }
+                        }
+                        else
+                        {
+                            // Keep unpaired anonymous chat local to the sender screen so public classrooms/sandboxes are not spammed.
+                            string localPayload = new JObject
+                            {
+                                ["type"] = "chat",
+                                ["worldEpoch"] = world.WorldEpoch,
+                                ["seq"] = world.Seq,
+                                ["streamId"] = "local",
+                                ["message"] = text
+                            }.ToString(Formatting.None);
+                            await conn.SendAsync(localPayload, cancellationToken).ConfigureAwait(false);
                         }
                     }
                     break;
@@ -572,11 +593,40 @@ namespace Code2Create.UnitySandbox.Server.Sync
             }
         }
 
+        public async Task CloseAllConnectionsAsync(CancellationToken cancellationToken = default)
+        {
+            var snapshot = connections.Values.ToArray();
+            if (snapshot.Length > 0)
+            {
+                var tasks = new Task[snapshot.Length];
+                for (int i = 0; i < snapshot.Length; i++)
+                {
+                    tasks[i] = snapshot[i].CloseSafeAsync(cancellationToken);
+                }
+                await Task.WhenAll(tasks).ConfigureAwait(false);
+            }
+
+            try
+            {
+                hubStoppingCts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            for (int i = 0; i < snapshot.Length; i++)
+            {
+                snapshot[i].AbortSafe();
+            }
+        }
+
         public void Dispose()
         {
             world.BlockDeltaEmitted -= OnBlockDeltaEmitted;
             world.ChatEmitted -= OnChatEmitted;
             world.WorldReset -= OnWorldReset;
+            try { hubStoppingCts.Cancel(); } catch (ObjectDisposedException) { }
+            hubStoppingCts.Dispose();
         }
 
         private sealed class SyncConnection : IDisposable
@@ -610,6 +660,47 @@ namespace Code2Create.UnitySandbox.Server.Sync
                 finally
                 {
                     sendGate.Release();
+                }
+            }
+
+            public async Task CloseSafeAsync(CancellationToken cancellationToken)
+            {
+                try
+                {
+                    if (socket.State != WebSocketState.Open && socket.State != WebSocketState.CloseReceived)
+                    {
+                        return;
+                    }
+                    using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    cts.CancelAfter(TimeSpan.FromMilliseconds(150));
+                    await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "Server stopping", cts.Token)
+                        .ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+                catch (WebSocketException)
+                {
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+                catch (InvalidOperationException)
+                {
+                }
+            }
+
+            public void AbortSafe()
+            {
+                try
+                {
+                    if (socket.State != WebSocketState.Closed && socket.State != WebSocketState.Aborted)
+                    {
+                        socket.Abort();
+                    }
+                }
+                catch
+                {
                 }
             }
 
