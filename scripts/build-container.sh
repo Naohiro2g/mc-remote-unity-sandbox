@@ -15,7 +15,7 @@ BUILD_DATE="${BUILD_DATE:-$(date -u +"%Y-%m-%dT%H:%M:%SZ")}"
 WEBGL_DIST="${WEBGL_DIST:-unity/Builds/WebGL}"
 IMAGE_NAME="${IMAGE_NAME:-ghcr.io/naohiro2g/mc-remote-unity-sandbox}"
 IMAGE_TAG="${IMAGE_TAG:-v${SANDBOX_VERSION}}"
-UNITY_EDITOR="${UNITY_EDITOR:-/home/tsuji/Unity/Hub/Editor/6000.6.8f1/Editor/Unity}"
+UNITY_EDITOR="${UNITY_EDITOR:-${HOME}/Unity/Hub/Editor/6000.6.8f1/Editor/Unity}"
 UNITY_LOG="${UNITY_LOG:-/tmp/unity-webgl-build.log}"
 
 if [[ "${SKIP_WEBGL_BUILD:-0}" != "1" ]]; then

@@ -16,7 +16,7 @@ GIT_COMMIT="${GIT_COMMIT:-$(git rev-parse HEAD)}"
 BUILD_DATE="${BUILD_DATE:-$(date -u +"%Y-%m-%dT%H:%M:%SZ")}"
 WEBGL_DIST="${WEBGL_DIST:-unity/Builds/WebGL}"
 OUT_DIR="${OUT_DIR:-$ROOT_DIR/.local/lan-packages/${SANDBOX_VERSION}}"
-UNITY_EDITOR="${UNITY_EDITOR:-/home/tsuji/Unity/Hub/Editor/6000.6.8f1/Editor/Unity}"
+UNITY_EDITOR="${UNITY_EDITOR:-${HOME}/Unity/Hub/Editor/6000.6.8f1/Editor/Unity}"
 
 if [[ "${BUILD_WEBGL:-0}" == "1" ]]; then
   if [[ ! -x "$UNITY_EDITOR" ]]; then
