@@ -26,6 +26,7 @@ bool explicitHttpPort = false;
 string? settingsPath = null;
 bool openBrowser = false;
 bool pauseOnError = false;
+bool verboseLogs = string.Equals(Environment.GetEnvironmentVariable("UNITY_SANDBOX_VERBOSE_LOGS"), "1", StringComparison.Ordinal);
 string? trustedProxyIpsRaw = Environment.GetEnvironmentVariable("UNITY_SANDBOX_TRUSTED_PROXY_IPS");
 int? explicitMaxSetBlocks = int.TryParse(Environment.GetEnvironmentVariable("UNITY_SANDBOX_MAX_SETBLOCKS"), out int envMaxBlocks) && envMaxBlocks > 0
     ? envMaxBlocks
@@ -96,6 +97,10 @@ for (int i = 0; i < args.Length; i++)
     {
         pauseOnError = true;
     }
+    else if (args[i] == "--verbose-logs")
+    {
+        verboseLogs = true;
+    }
 }
 
 string serverVersion = WorldConstants.ResolveServerVersion(explicitServerVersion);
@@ -132,6 +137,7 @@ return await RunLanSupervisorAsync(
     settingsPath,
     openBrowser,
     pauseOnError,
+    verboseLogs,
     trustedProxyIps,
     explicitMaxSetBlocks,
     explicitBuildRange);
@@ -146,6 +152,7 @@ static async Task<int> RunLanSupervisorAsync(
     string? settingsPath,
     bool openBrowser,
     bool pauseOnError,
+    bool verboseLogs,
     System.Collections.Generic.IReadOnlySet<string> trustedProxyIps,
     int? explicitMaxSetBlocks,
     int? explicitBuildRange)
@@ -240,6 +247,7 @@ static async Task<int> RunLanSupervisorAsync(
             ServerVersion = serverVersion,
             Limits = limits,
             EnableLauncher = true,
+            VerboseConsoleLogging = verboseLogs,
             LauncherController = controller,
             SharedWorld = sharedWorld,
             SharedBindingStore = sharedBindingStore,
@@ -420,6 +428,7 @@ static void PrintLanStartupBanner(string version, bool lanOpen, int httpPort, in
     }
     Console.WriteLine("  ※ 遊んでいる間はこのウィンドウを閉じないでください。");
     Console.WriteLine("============================================================");
+    Console.Out.Flush();
 }
 
 static void TryOpenBrowser(string url)
