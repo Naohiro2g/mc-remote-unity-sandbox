@@ -103,6 +103,27 @@ var SandboxWebSocketPlugin = {
             }
         },
 
+        normalizeLanguage: function (raw) {
+            if (!raw) return "";
+            var norm = String(raw).trim().replace(/_/g, "-").toLowerCase();
+            if (!norm) return "";
+            if (norm === "ja-hira" || norm.indexOf("ja-hira-") === 0) return "ja-Hira";
+            if (norm === "ja" || norm.indexOf("ja-") === 0) return "ja";
+            if (norm === "en" || norm.indexOf("en-") === 0) return "en";
+            if (norm === "it" || norm.indexOf("it-") === 0) return "it";
+            if (norm === "es" || norm.indexOf("es-") === 0) return "es";
+            if (norm === "fr" || norm.indexOf("fr-") === 0) return "fr";
+            if (norm === "de" || norm.indexOf("de-") === 0) return "de";
+            if (norm === "nl" || norm.indexOf("nl-") === 0) return "nl";
+            if (norm === "sv" || norm.indexOf("sv-") === 0) return "sv";
+            if (norm === "pt" || norm.indexOf("pt-") === 0) return "pt-BR";
+            if (norm === "zh-tw" || norm === "zh-hk" || norm === "zh-mo" ||
+                norm === "zh-hant" || norm.indexOf("zh-hant-") === 0) return "zh-TW";
+            if (norm === "zh" || norm === "zh-cn" || norm === "zh-sg" ||
+                norm === "zh-hans" || norm.indexOf("zh-hans-") === 0) return "zh-CN";
+            return "";
+        },
+
         ensureChatInput: function () {
             if (sandboxWsState.chatInput) return sandboxWsState.chatInput;
             if (typeof document === "undefined" || !document.createElement) return null;
@@ -480,29 +501,46 @@ var SandboxWebSocketPlugin = {
     },
 
     SandboxWsGetInitialLanguage: function () {
-        var resolved = "ja";
+        var resolved = "en";
         try {
             var q = "";
             if (typeof window !== "undefined" && window.location) {
                 var params = new URLSearchParams(window.location.search || "");
                 q = params.get("lang") || "";
             }
-            var saved = "";
-            if (!q && typeof window !== "undefined" && window.localStorage) {
-                try {
-                    saved = window.localStorage.getItem("mc_remote_sandbox_lang") || "";
-                } catch (e) {}
+            if (q) {
+                resolved = sandboxWsState.normalizeLanguage(q) || "en";
+            } else {
+                var saved = "";
+                if (typeof window !== "undefined" && window.localStorage) {
+                    try {
+                        saved = window.localStorage.getItem("mc_remote_sandbox_lang") || "";
+                    } catch (e) {}
+                }
+                if (saved) {
+                    resolved = sandboxWsState.normalizeLanguage(saved) || "en";
+                } else if (typeof navigator !== "undefined") {
+                    var found = "";
+                    if (navigator.languages && navigator.languages.length > 0) {
+                        for (var i = 0; i < navigator.languages.length; i++) {
+                            var match = sandboxWsState.normalizeLanguage(navigator.languages[i]);
+                            if (match) {
+                                found = match;
+                                break;
+                            }
+                        }
+                    }
+                    if (!found && navigator.language) {
+                        found = sandboxWsState.normalizeLanguage(navigator.language);
+                    }
+                    resolved = found || "en";
+                }
             }
-            var nav = "";
-            if (!q && !saved && typeof navigator !== "undefined") {
-                nav = navigator.language || "";
-            }
-            var candidate = (q || saved || nav || "ja").toLowerCase();
-            if (candidate.indexOf("en") === 0) {
-                resolved = "en";
+            if (typeof document !== "undefined" && document.documentElement) {
+                document.documentElement.lang = resolved;
             }
         } catch (e) {
-            resolved = "ja";
+            resolved = "en";
         }
         var len = lengthBytesUTF8(resolved) + 1;
         var ptr = _malloc(len);
@@ -511,9 +549,15 @@ var SandboxWebSocketPlugin = {
     },
 
     SandboxWsSaveLanguage: function (langPtr) {
+        var raw = langPtr ? UTF8ToString(langPtr) : "";
+        var lang = sandboxWsState.normalizeLanguage(raw) || "en";
+        if (typeof document !== "undefined" && document.documentElement) {
+            try {
+                document.documentElement.lang = lang;
+            } catch (e) {}
+        }
         if (typeof window === "undefined" || !window.localStorage) return;
         try {
-            var lang = UTF8ToString(langPtr) === "en" ? "en" : "ja";
             window.localStorage.setItem("mc_remote_sandbox_lang", lang);
         } catch (e) {}
     },

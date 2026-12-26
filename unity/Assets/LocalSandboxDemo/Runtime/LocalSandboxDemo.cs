@@ -60,6 +60,16 @@ namespace Code2Create.UnitySandbox.LocalDemo
         private GUIStyle plotButtonStyle;
         private GUIStyle inputStyle;
         private GUIStyle darkBoxStyle;
+        private GUIStyle langButtonStyle;
+        private GUIStyle langMenuBoxStyle;
+        private GUIStyle langItemStyle;
+        private GUIStyle langItemActiveStyle;
+        private Texture2D globeIconTexture;
+        private Texture2D darkBoxBgTexture;
+        private Texture2D langMenuBgTexture;
+        private Texture2D langItemActiveBgTexture;
+        private Texture2D langItemHoverBgTexture;
+        private bool langMenuOpen;
         private bool lastCompactStyle;
 
         private DemoLanguage currentLang = DemoLanguage.Ja;
@@ -127,9 +137,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
             LoadBundledFont();
 #if UNITY_WEBGL && !UNITY_EDITOR
             SandboxWsInstallGuards();
-            currentLang = string.Equals(SandboxWsGetInitialLanguage(), "en", StringComparison.OrdinalIgnoreCase)
-                ? DemoLanguage.En
-                : DemoLanguage.Ja;
+            currentLang = DemoText.ResolveLanguage(SandboxWsGetInitialLanguage());
 #endif
 
             palette = new DemoPalette();
@@ -210,7 +218,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
             if (currentLang == lang) return;
             currentLang = lang;
 #if UNITY_WEBGL && !UNITY_EDITOR
-            SandboxWsSaveLanguage(currentLang == DemoLanguage.En ? "en" : "ja");
+            SandboxWsSaveLanguage(DemoText.LanguageCode(currentLang));
 #endif
             RefreshPlotLabels();
         }
@@ -895,12 +903,171 @@ namespace Code2Create.UnitySandbox.LocalDemo
 
             if (darkBoxStyle == null)
             {
-                var bg = new Texture2D(1, 1);
-                bg.SetPixel(0, 0, new Color(.08f, .1f, .14f, .55f));
-                bg.Apply();
+                darkBoxBgTexture = MakeSolidTexture(new Color(.08f, .1f, .14f, .55f));
                 darkBoxStyle = new GUIStyle(GUI.skin.box);
-                darkBoxStyle.normal.background = bg;
+                darkBoxStyle.normal.background = darkBoxBgTexture;
             }
+
+            if (globeIconTexture == null)
+            {
+                globeIconTexture = CreateGlobeIconTexture(24);
+            }
+
+            if (langMenuBgTexture == null)
+            {
+                langMenuBgTexture = MakeSolidTexture(new Color(.08f, .11f, .16f, .96f));
+            }
+            if (langItemActiveBgTexture == null)
+            {
+                langItemActiveBgTexture = MakeSolidTexture(new Color(.19f, .40f, .66f, .95f));
+            }
+            if (langItemHoverBgTexture == null)
+            {
+                langItemHoverBgTexture = MakeSolidTexture(new Color(.24f, .31f, .42f, .90f));
+            }
+
+            langButtonStyle = new GUIStyle(GUI.skin.button)
+            {
+                font = loadedFont,
+                fontSize = compact ? 11 : 12,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                imagePosition = ImagePosition.ImageLeft,
+                wordWrap = false,
+                margin = new RectOffset(0, 0, 0, 0),
+                padding = new RectOffset(6, 6, 2, 2)
+            };
+            langButtonStyle.normal.textColor = new Color(.96f, .98f, 1f);
+            langButtonStyle.hover.textColor = Color.white;
+            langButtonStyle.active.textColor = Color.white;
+
+            langMenuBoxStyle = new GUIStyle(GUI.skin.box);
+            langMenuBoxStyle.normal.background = langMenuBgTexture;
+            langMenuBoxStyle.border = new RectOffset(1, 1, 1, 1);
+
+            langItemStyle = new GUIStyle(GUI.skin.label)
+            {
+                font = loadedFont,
+                fontSize = compact ? 11 : 12,
+                alignment = TextAnchor.MiddleLeft,
+                wordWrap = false,
+                margin = new RectOffset(0, 0, 0, 0),
+                padding = new RectOffset(8, 8, 2, 2)
+            };
+            langItemStyle.normal.textColor = new Color(.92f, .96f, 1f);
+            langItemStyle.hover.background = langItemHoverBgTexture;
+            langItemStyle.hover.textColor = Color.white;
+            langItemStyle.active.background = langItemActiveBgTexture;
+            langItemStyle.active.textColor = Color.white;
+
+            langItemActiveStyle = new GUIStyle(langItemStyle)
+            {
+                fontStyle = FontStyle.Bold
+            };
+            langItemActiveStyle.normal.background = langItemActiveBgTexture;
+            langItemActiveStyle.normal.textColor = Color.white;
+        }
+
+        private static Texture2D MakeSolidTexture(Color color)
+        {
+            var tex = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+            tex.hideFlags = HideFlags.HideAndDontSave;
+            tex.SetPixel(0, 0, color);
+            tex.Apply();
+            return tex;
+        }
+
+        private static Texture2D CreateGlobeIconTexture(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.hideFlags = HideFlags.HideAndDontSave;
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+
+            float center = (size - 1) * 0.5f;
+            float radius = size * 0.40f;
+            float stroke = Mathf.Max(1.0f, size * 0.055f);
+            float meridianRx = radius * 0.48f;
+            float latOffset = radius * 0.48f;
+
+            var pixels = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                float dy = y - center;
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = x - center;
+                    float r = Mathf.Sqrt(dx * dx + dy * dy);
+
+                    // 淡い水色の海塗り（球面内側）
+                    float fillMask = Mathf.Clamp01((radius - r + 0.5f) / 1.0f);
+                    float fillAlpha = 0.36f * fillMask;
+
+                    // 外円・緯線・経線の水色ストローク
+                    float strokeAlpha = 0f;
+                    float dCircle = Mathf.Abs(r - radius);
+                    strokeAlpha = Mathf.Max(strokeAlpha, StrokeAlpha(dCircle, stroke));
+
+                    if (r <= radius + stroke * 0.6f)
+                    {
+                        // 赤道と中央経線
+                        strokeAlpha = Mathf.Max(strokeAlpha, StrokeAlpha(Mathf.Abs(dy), stroke * 0.9f));
+                        strokeAlpha = Mathf.Max(strokeAlpha, StrokeAlpha(Mathf.Abs(dx), stroke * 0.9f));
+
+                        // 緯線（±latOffset）
+                        strokeAlpha = Mathf.Max(strokeAlpha, StrokeAlpha(Mathf.Abs(Mathf.Abs(dy) - latOffset), stroke * 0.8f));
+
+                        // 楕円経線（(dx/meridianRx)^2 + (dy/radius)^2 = 1 の近似距離）
+                        float nx = dx / meridianRx;
+                        float ny = dy / radius;
+                        float eVal = nx * nx + ny * ny;
+                        float eGrad = Mathf.Sqrt((2f * nx / meridianRx) * (2f * nx / meridianRx) +
+                                                 (2f * ny / radius) * (2f * ny / radius));
+                        float dEllipse = eGrad > 0.0001f ? Mathf.Abs(eVal - 1f) / eGrad : stroke * 2f;
+                        strokeAlpha = Mathf.Max(strokeAlpha, StrokeAlpha(dEllipse, stroke * 0.85f));
+                    }
+
+                    // 円の外側にはみ出さないようにトリミングして水色塗り＋線色を合成
+                    float insideMask = Mathf.Clamp01((radius + stroke * 0.8f - r) / 1.0f);
+                    float sa = Mathf.Clamp01(strokeAlpha * insideMask);
+                    float outA = sa + fillAlpha * (1f - sa);
+                    if (outA > 0.0001f)
+                    {
+                        float outR = (0.38f * sa + 0.12f * fillAlpha * (1f - sa)) / outA;
+                        float outG = (0.82f * sa + 0.50f * fillAlpha * (1f - sa)) / outA;
+                        float outB = (1.00f * sa + 0.82f * fillAlpha * (1f - sa)) / outA;
+                        pixels[y * size + x] = new Color(outR, outG, outB, outA);
+                    }
+                    else
+                    {
+                        pixels[y * size + x] = new Color(0f, 0f, 0f, 0f);
+                    }
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply();
+            return tex;
+        }
+
+        private static float StrokeAlpha(float distance, float halfWidth)
+        {
+            return Mathf.Clamp01(1.0f - (distance - halfWidth * 0.55f) / 0.85f);
+        }
+
+        private static void ReleaseTexture(ref Texture2D tex)
+        {
+            if (tex == null) return;
+            if (Application.isPlaying) UnityEngine.Object.Destroy(tex);
+            else UnityEngine.Object.DestroyImmediate(tex);
+            tex = null;
+        }
+
+        private float CalcButtonWidth(string label, float minWidth)
+        {
+            reusableHudContent.text = label;
+            float needed = buttonStyle.CalcSize(reusableHudContent).x + 10f;
+            return Mathf.Max(minWidth, needed);
         }
 
         internal void BuildMcRemoteHudLines(out string richLine, out string plainLine)
@@ -1023,15 +1190,48 @@ namespace Code2Create.UnitySandbox.LocalDemo
             bool narrow = Screen.width <= 840;
             float margin = narrow ? 6f : 8f;
 
+            // 右上常時表示：水色地球儀アイコン + 固定 "Language" + 現在選択中の言語表示（全12ロケール共通）
+            string langBtnLabel = " " + DemoText.LanguageButtonText(currentLang, langMenuOpen);
+            var langBtnContent = new GUIContent(langBtnLabel, globeIconTexture);
+            float langBtnMinW = narrow ? 148f : 164f;
+            float langBtnMaxW = Mathf.Max(langBtnMinW, Mathf.Min(280f, Screen.width * 0.46f));
+            float langBtnW = Mathf.Clamp(langButtonStyle.CalcSize(langBtnContent).x + 12f, langBtnMinW, langBtnMaxW);
+            float langBtnH = narrow ? 28f : 32f;
+            var langBtnRect = new Rect(Screen.width - langBtnW - margin, margin, langBtnW, langBtnH);
+
+            float langMenuW = Mathf.Max(narrow ? 168f : 186f, langBtnW);
+            float langRowH = narrow ? 22f : 24f;
+            float langMenuPad = 4f;
+            float langMenuH = DemoText.AllLanguages.Length * langRowH + langMenuPad * 2f;
+            var langMenuRect = new Rect(
+                Screen.width - langMenuW - margin,
+                langBtnRect.yMax + 4f,
+                langMenuW,
+                langMenuH);
+
             // 左上：常時表示の大きめ太字等幅座標行＋（展開時のみ）詳細ステータス・操作ボタン
-            float topWidth = Mathf.Min(narrow ? 690f : 800f, Screen.width - margin * 2f);
+            float topMaxW = Mathf.Max(220f, Screen.width - langBtnW - margin * 3f);
+            float topWidth = Mathf.Min(narrow ? 690f : 800f, topMaxW);
             float topHeight = hudExpanded ? (narrow ? 66f : 74f) : (narrow ? 38f : 44f);
             var topRect = new Rect(margin, margin, topWidth, topHeight);
 
             // 右下：下端固定でキーバインド説明を上へ折りたたみ、5×5区画ボタンの縦幅を拡大する
             float rightWidth = narrow ? 324f : 376f;
             float plotBtnH = narrow ? 24f : 28f;
-            float keybindBlockH = narrow ? 74f : 80f;
+            float keybindContentW = rightWidth - 16f;
+            float keybindBlockH = 8f;
+            if (keybindsExpanded)
+            {
+                reusableHudContent.text = DemoText.KeybindLine1(currentLang);
+                keybindBlockH += smallTextStyle.CalcHeight(reusableHudContent, keybindContentW);
+                reusableHudContent.text = DemoText.KeybindLine2(currentLang);
+                keybindBlockH += smallTextStyle.CalcHeight(reusableHudContent, keybindContentW);
+                reusableHudContent.text = DemoText.KeybindLine3(currentLang);
+                keybindBlockH += smallTextStyle.CalcHeight(reusableHudContent, keybindContentW);
+                reusableHudContent.text = DemoText.KeybindLine4(currentLang);
+                keybindBlockH += smallTextStyle.CalcHeight(reusableHudContent, keybindContentW);
+                keybindBlockH += 10f;
+            }
             float baseRightHeight = 5f * plotBtnH + (narrow ? 36f : 38f) + (hasOnlineSnapshot ? 0f : (narrow ? 28f : 30f));
             float rightHeight = baseRightHeight + (keybindsExpanded ? keybindBlockH : 0f);
             var rightRect = new Rect(Screen.width - rightWidth - margin, Screen.height - rightHeight - margin, rightWidth, rightHeight);
@@ -1044,11 +1244,23 @@ namespace Code2Create.UnitySandbox.LocalDemo
             chatPanelRect = chatRect;
 
             uiHitRects.Add(topRect);
+            uiHitRects.Add(langBtnRect);
+            if (langMenuOpen) uiHitRects.Add(langMenuRect);
             uiHitRects.Add(rightRect);
             uiHitRects.Add(chatRect);
 
+            if (langMenuOpen && Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Escape)
+            {
+                langMenuOpen = false;
+                Event.current.Use();
+            }
+
             if (Event.current.type == EventType.MouseDown && Event.current.button == 0)
             {
+                if (langMenuOpen && !langBtnRect.Contains(Event.current.mousePosition) && !langMenuRect.Contains(Event.current.mousePosition))
+                {
+                    langMenuOpen = false;
+                }
 #if UNITY_WEBGL && !UNITY_EDITOR
                 if (!chatRect.Contains(Event.current.mousePosition))
                 {
@@ -1120,15 +1332,18 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 hudRich,
                 coordTextStyle);
             GUILayout.FlexibleSpace();
-            if (GUILayout.Button(DemoText.TargetToggleButton(currentLang, hudTargetMode), buttonStyle, GUILayout.Width(narrow ? 92f : 104f)))
+            string targetBtnLabel = DemoText.TargetToggleButton(currentLang, hudTargetMode);
+            if (GUILayout.Button(targetBtnLabel, buttonStyle, GUILayout.Width(CalcButtonWidth(targetBtnLabel, narrow ? 92f : 104f))))
             {
                 hudTargetMode = !hudTargetMode;
             }
-            if (GUILayout.Button(DemoText.SpeedButton(currentLang, walker.IsFastSpeed), buttonStyle, GUILayout.Width(narrow ? 54f : 62f)))
+            string speedBtnLabel = DemoText.SpeedButton(currentLang, walker.IsFastSpeed);
+            if (GUILayout.Button(speedBtnLabel, buttonStyle, GUILayout.Width(CalcButtonWidth(speedBtnLabel, narrow ? 54f : 62f))))
             {
                 walker.IsFastSpeed = !walker.IsFastSpeed;
             }
-            if (GUILayout.Button(DemoText.ExpandButton(currentLang, hudExpanded), buttonStyle, GUILayout.Width(narrow ? 48f : 56f)))
+            string expandBtnLabel = DemoText.ExpandButton(currentLang, hudExpanded);
+            if (GUILayout.Button(expandBtnLabel, buttonStyle, GUILayout.Width(CalcButtonWidth(expandBtnLabel, narrow ? 48f : 56f))))
             {
                 hudExpanded = !hudExpanded;
             }
@@ -1141,19 +1356,17 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 SyncStatusKind statusKind = syncClient != null ? syncClient.StatusKind : SyncStatusKind.LocalOnly;
                 GUILayout.Label(DemoText.TopDetailLine(currentLang, statusKind, activeStreamId, blocks.Count, walker.IsFlying), smallTextStyle);
                 GUILayout.FlexibleSpace();
-                if (syncClient != null && syncClient.IsConnected && GUILayout.Button(DemoText.ResyncButton(currentLang), buttonStyle, GUILayout.Width(narrow ? 52f : 60f)))
+                string resyncBtnLabel = DemoText.ResyncButton(currentLang);
+                if (syncClient != null && syncClient.IsConnected && GUILayout.Button(resyncBtnLabel, buttonStyle, GUILayout.Width(CalcButtonWidth(resyncBtnLabel, narrow ? 52f : 60f))))
                 {
                     syncClient.RequestResync();
                 }
-                if (GUILayout.Button(DemoText.FullscreenButton(currentLang), buttonStyle, GUILayout.Width(narrow ? 48f : 56f)))
+                string fullBtnLabel = DemoText.FullscreenButton(currentLang);
+                if (GUILayout.Button(fullBtnLabel, buttonStyle, GUILayout.Width(CalcButtonWidth(fullBtnLabel, narrow ? 48f : 56f))))
                 {
 #if UNITY_WEBGL && !UNITY_EDITOR
                     SandboxWsToggleFullscreen();
 #endif
-                }
-                if (GUILayout.Button(DemoText.LanguageToggleButton(currentLang), buttonStyle, GUILayout.Width(narrow ? 30f : 34f)))
-                {
-                    SetLanguage(currentLang == DemoLanguage.Ja ? DemoLanguage.En : DemoLanguage.Ja);
                 }
                 GUILayout.EndHorizontal();
             }
@@ -1204,11 +1417,13 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 if (blocks.LastPlacedCell.HasValue) walker.WarpNearCell(blocks.LastPlacedCell.Value);
                 else walker.WarpToPlot(DemoCoordinates.DefaultIntroPlotIndex);
             }
-            if (GUILayout.Button(DemoText.HighlightToggleButton(currentLang, blocks.HighlightEnabled), buttonStyle, GUILayout.Width(narrow ? 68f : 78f)))
+            string glowBtnLabel = DemoText.HighlightToggleButton(currentLang, blocks.HighlightEnabled);
+            if (GUILayout.Button(glowBtnLabel, buttonStyle, GUILayout.Width(CalcButtonWidth(glowBtnLabel, narrow ? 68f : 78f))))
             {
                 blocks.HighlightEnabled = !blocks.HighlightEnabled;
             }
-            if (GUILayout.Button(DemoText.KeybindToggleButton(currentLang, keybindsExpanded), buttonStyle, GUILayout.Width(narrow ? 54f : 62f)))
+            string keysBtnLabel = DemoText.KeybindToggleButton(currentLang, keybindsExpanded);
+            if (GUILayout.Button(keysBtnLabel, buttonStyle, GUILayout.Width(CalcButtonWidth(keysBtnLabel, narrow ? 54f : 62f))))
             {
                 keybindsExpanded = !keybindsExpanded;
             }
@@ -1263,7 +1478,8 @@ namespace Code2Create.UnitySandbox.LocalDemo
 #if UNITY_WEBGL && !UNITY_EDITOR
             GUILayout.BeginArea(inputRowRect);
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button(DemoText.PairAssistButton(currentLang), buttonStyle, GUILayout.Width(narrow ? 62f : 76f)))
+            string pairAssistLabel = DemoText.PairAssistButton(currentLang);
+            if (GUILayout.Button(pairAssistLabel, buttonStyle, GUILayout.Width(CalcButtonWidth(pairAssistLabel, narrow ? 62f : 76f))))
             {
                 string cur = SandboxWsGetChatText() ?? string.Empty;
                 if (!cur.StartsWith("/mcremote pair", StringComparison.OrdinalIgnoreCase))
@@ -1299,7 +1515,8 @@ namespace Code2Create.UnitySandbox.LocalDemo
                     1);
             }
 
-            if (GUILayout.Button(DemoText.SendButton(currentLang), buttonStyle, GUILayout.Width(narrow ? 46f : 56f)))
+            string sendBtnLabel = DemoText.SendButton(currentLang);
+            if (GUILayout.Button(sendBtnLabel, buttonStyle, GUILayout.Width(CalcButtonWidth(sendBtnLabel, narrow ? 46f : 56f))))
             {
                 string raw = SandboxWsGetChatText();
                 SandboxWsSetChatText(string.Empty, 1);
@@ -1317,7 +1534,8 @@ namespace Code2Create.UnitySandbox.LocalDemo
 #else
             GUILayout.BeginArea(inputRowRect);
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button(DemoText.PairAssistButton(currentLang), buttonStyle, GUILayout.Width(narrow ? 62f : 76f)))
+            string pairAssistLabel = DemoText.PairAssistButton(currentLang);
+            if (GUILayout.Button(pairAssistLabel, buttonStyle, GUILayout.Width(CalcButtonWidth(pairAssistLabel, narrow ? 62f : 76f))))
             {
                 if (!chatInput.StartsWith("/mcremote pair", StringComparison.OrdinalIgnoreCase))
                 {
@@ -1356,7 +1574,8 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 }
             }
 
-            if (GUILayout.Button(DemoText.SendButton(currentLang), buttonStyle, GUILayout.Width(narrow ? 46f : 56f)))
+            string sendBtnLabel = DemoText.SendButton(currentLang);
+            if (GUILayout.Button(sendBtnLabel, buttonStyle, GUILayout.Width(CalcButtonWidth(sendBtnLabel, narrow ? 46f : 56f))))
             {
                 SubmitChatOrPair();
             }
@@ -1372,6 +1591,32 @@ namespace Code2Create.UnitySandbox.LocalDemo
             GUI.DrawTexture(new Rect(cx - 11f, cy - 1.5f, 22f, 3f), Texture2D.whiteTexture);
             GUI.DrawTexture(new Rect(cx - 1.5f, cy - 11f, 3f, 22f), Texture2D.whiteTexture);
             GUI.color = prevGuiColor;
+
+            // 右上常時表示 Language ボタン & フローティング言語一覧（最前面描画）
+            GUI.Box(langBtnRect, GUIContent.none, darkBoxStyle);
+            if (GUI.Button(langBtnRect, langBtnContent, langButtonStyle))
+            {
+                langMenuOpen = !langMenuOpen;
+            }
+
+            if (langMenuOpen)
+            {
+                GUI.Box(langMenuRect, GUIContent.none, langMenuBoxStyle);
+                float itemX = langMenuRect.x + langMenuPad;
+                float itemW = langMenuRect.width - langMenuPad * 2f;
+                for (int i = 0; i < DemoText.AllLanguages.Length; i++)
+                {
+                    DemoLanguage lang = DemoText.AllLanguages[i];
+                    bool active = lang == currentLang;
+                    var itemRect = new Rect(itemX, langMenuRect.y + langMenuPad + i * langRowH, itemW, langRowH);
+                    string prefix = active ? "* " : "  ";
+                    if (GUI.Button(itemRect, prefix + DemoText.NativeLanguageName(lang), active ? langItemActiveStyle : langItemStyle))
+                    {
+                        SetLanguage(lang);
+                        langMenuOpen = false;
+                    }
+                }
+            }
         }
 
         private void OnDestroy()
@@ -1381,6 +1626,11 @@ namespace Code2Create.UnitySandbox.LocalDemo
             lastWebGlCaptureKeyboard = true;
             SandboxWsSyncChatInputLayout(0f, 0f, 0f, 0f, string.Empty, 0);
 #endif
+            ReleaseTexture(ref globeIconTexture);
+            ReleaseTexture(ref darkBoxBgTexture);
+            ReleaseTexture(ref langMenuBgTexture);
+            ReleaseTexture(ref langItemActiveBgTexture);
+            ReleaseTexture(ref langItemHoverBgTexture);
             syncClient?.Dispose();
             blocks?.Dispose();
             DemoPalette.Release(generated);

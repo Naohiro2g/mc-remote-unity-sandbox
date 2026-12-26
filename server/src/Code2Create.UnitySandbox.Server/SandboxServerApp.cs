@@ -102,6 +102,7 @@ public sealed class SandboxServerOptions
     public int MaxSetBlocksVolume { get; init; } = WorldConstants.DefaultMaxSetBlocksVolume;
     public SandboxConnectionLimits Limits { get; init; } = new SandboxConnectionLimits();
     public bool EnableLauncher { get; init; } = false;
+    public bool VerboseConsoleLogging { get; init; } = false;
     public LanLauncherController? LauncherController { get; init; }
     public SandboxWorld? SharedWorld { get; init; }
     public IViewerStreamBindingStore? SharedBindingStore { get; init; }
@@ -124,6 +125,14 @@ public static class SandboxServerApp
         builder.WebHost.UseUrls(options.ListenUrl);
         builder.Logging.ClearProviders();
         builder.Logging.AddConsole();
+        if (options.EnableLauncher && !options.VerboseConsoleLogging)
+        {
+            // Keep the LAN startup banner readable on the console by suppressing routine Info logs.
+            builder.Services.Configure<Microsoft.Extensions.Hosting.ConsoleLifetimeOptions>(o => o.SuppressStatusMessages = true);
+            builder.Logging.SetMinimumLevel(LogLevel.Warning);
+            builder.Logging.AddFilter("Microsoft", LogLevel.Warning);
+            builder.Logging.AddFilter("System", LogLevel.Warning);
+        }
         if (options.EnableLauncher)
         {
             builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(3));
