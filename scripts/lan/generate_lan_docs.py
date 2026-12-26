@@ -2,6 +2,7 @@
 """Generates single-source README_ja.md, はじめに.html, NOTICE_ja.md, identity.json, and OS startup script."""
 
 import argparse
+import base64
 import html
 import json
 from pathlib import Path
@@ -146,12 +147,23 @@ def render_html(version: str, protocol: str, os_label: str, startup_file: str, s
         body_parts.append("\n".join(parts))
 
     sections_html = "\n".join(body_parts)
+    launcher_svg_path = (
+        Path(__file__).resolve().parents[2]
+        / "server"
+        / "src"
+        / "Code2Create.UnitySandbox.Server"
+        / "Lan"
+        / "Assets"
+        / "launcher-favicon.svg"
+    )
+    launcher_svg_b64 = base64.b64encode(launcher_svg_path.read_bytes()).decode("ascii")
     return f"""<!DOCTYPE html>
 <html lang="ja">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>.NET箱庭サーバー ＋ Unity Webアプリ（LANセット） はじめに (v{html.escape(version)})</title>
+  <link rel="icon" href="data:image/svg+xml;base64,{launcher_svg_b64}" type="image/svg+xml" />
   <style>
     body {{
       margin: 0;

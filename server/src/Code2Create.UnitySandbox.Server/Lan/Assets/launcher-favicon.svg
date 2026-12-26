@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <defs>
+    <!-- Transparent knockout around the larger bottom-right gear silhouette -->
+    <mask id="cubeKnockoutMask">
+      <rect width="32" height="32" fill="#FFFFFF"/>
+      <g transform="translate(20.8,20.8)" fill="#000000">
+        <rect x="-4.0" y="-12.2" width="8.0" height="24.4" rx="2.0"/>
+        <rect x="-4.0" y="-12.2" width="8.0" height="24.4" rx="2.0" transform="rotate(60)"/>
+        <rect x="-4.0" y="-12.2" width="8.0" height="24.4" rx="2.0" transform="rotate(120)"/>
+        <circle cx="0" cy="0" r="10.2"/>
+      </g>
+    </mask>
+    <!-- Transparent center hole inside the gear -->
+    <mask id="gearHoleMask">
+      <rect width="32" height="32" fill="#FFFFFF"/>
+      <circle cx="20.8" cy="20.8" r="3.6" fill="#000000"/>
+    </mask>
+  </defs>
+
+  <!-- Full-bleed red cube with extending fuse line, knocked out at bottom-right -->
+  <g mask="url(#cubeKnockoutMask)">
+    <polygon points="16,1.4 29.4,8.7 16,16.0 2.6,8.7" fill="#E45A4A"/>
+    <polygon points="2.6,8.7 16,16.0 16,30.6 2.6,23.3" fill="#C6483C"/>
+    <polygon points="2.6,13.5 16,20.8 16,26.3 2.6,19.0" fill="#F0F2F6"/>
+    <polygon points="29.4,8.7 16,16.0 16,30.6 29.4,23.3" fill="#9B352D"/>
+    <polygon points="29.4,13.5 16,20.8 16,26.3 29.4,19.0" fill="#D2D7E0"/>
+    <polyline points="2.6,8.7 16,16.0 29.4,8.7" fill="none" stroke="#F6ABA1" stroke-width="0.95" stroke-linecap="round" stroke-linejoin="round" opacity="0.78"/>
+    <polyline points="16.0,8.7 19.8,10.8 15.6,13.1 9.8,9.8 25.6,1.2"
+              fill="none" stroke="#1D1E24" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Larger slate-silver gear readable on both light and dark tab bars -->
+  <g mask="url(#gearHoleMask)" fill="#7B899D">
+    <g transform="translate(20.8,20.8)">
+      <rect x="-2.9" y="-11.0" width="5.8" height="22.0" rx="1.2"/>
+      <rect x="-2.9" y="-11.0" width="5.8" height="22.0" rx="1.2" transform="rotate(60)"/>
+      <rect x="-2.9" y="-11.0" width="5.8" height="22.0" rx="1.2" transform="rotate(120)"/>
+      <circle cx="0" cy="0" r="8.2"/>
+    </g>
+  </g>
+</svg>

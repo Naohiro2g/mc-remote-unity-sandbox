@@ -17,8 +17,16 @@ namespace Code2Create.UnitySandbox.Server.Lan
         private const string RequiredHeaderName = "X-McRemote-Launcher";
         private const string RequiredHeaderValue = "1";
 
+        private static readonly byte[] LauncherFaviconSvg = LoadEmbeddedAsset("Lan.launcher-favicon.svg");
+        private static readonly byte[] LauncherFaviconIco = LoadEmbeddedAsset("Lan.launcher-favicon.ico");
+        private static readonly byte[] LauncherAppleTouchIconPng = LoadEmbeddedAsset("Lan.launcher-apple-touch-icon.png");
+
         public static void Map(WebApplication app, SandboxServerOptions options, LanLauncherController controller)
         {
+            MapLauncherIcon(app, "/launcher/favicon.svg", LauncherFaviconSvg, "image/svg+xml");
+            MapLauncherIcon(app, "/launcher/favicon.ico", LauncherFaviconIco, "image/x-icon");
+            MapLauncherIcon(app, "/launcher/apple-touch-icon.png", LauncherAppleTouchIconPng, "image/png");
+
             app.MapGet("/launcher", (HttpContext context) =>
             {
                 if (!LanLauncherController.IsLoopbackAddress(context.Connection.RemoteIpAddress))
@@ -229,6 +237,32 @@ namespace Code2Create.UnitySandbox.Server.Lan
 
                 return Results.Json(new { ok = true });
             });
+        }
+
+        private static void MapLauncherIcon(WebApplication app, string route, byte[] bytes, string contentType)
+        {
+            app.MapGet(route, (HttpContext context) =>
+            {
+                if (!LanLauncherController.IsLoopbackAddress(context.Connection.RemoteIpAddress))
+                {
+                    return Results.StatusCode(StatusCodes.Status403Forbidden);
+                }
+
+                context.Response.Headers.CacheControl = "no-cache";
+                return Results.Bytes(bytes, contentType);
+            });
+        }
+
+        private static byte[] LoadEmbeddedAsset(string logicalName)
+        {
+            using Stream? stream = typeof(LanLauncherEndpoints).Assembly.GetManifestResourceStream(logicalName);
+            if (stream == null)
+            {
+                throw new InvalidOperationException($"Missing embedded launcher icon resource: '{logicalName}'.");
+            }
+            using var ms = new MemoryStream();
+            stream.CopyTo(ms);
+            return ms.ToArray();
         }
 
         private static IResult? CheckMutationGuard(HttpContext context)
