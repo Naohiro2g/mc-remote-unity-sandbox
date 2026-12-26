@@ -16,6 +16,9 @@ namespace Code2Create.UnitySandbox.Server.Lan
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>.NET箱庭サーバー ＋ Unity Webアプリ（LANセット）</title>
+  <link rel="icon" href="/launcher/favicon.svg" type="image/svg+xml" />
+  <link rel="icon" href="/launcher/favicon.ico" sizes="32x32" />
+  <link rel="apple-touch-icon" href="/launcher/apple-touch-icon.png" sizes="180x180" />
   <style>
     :root {
       --bg: #f4f7fb;

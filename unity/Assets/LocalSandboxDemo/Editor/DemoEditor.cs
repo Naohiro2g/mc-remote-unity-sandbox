@@ -93,6 +93,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
             }
 
             ApplyResponsiveWebGlLayout(outputDir);
+            ApplyWebGlFavicons(outputDir);
             Debug.Log($"LOCAL_SANDBOX_WEBGL_BUILD_PASS: {outputDir} ({report.summary.totalSize} bytes)");
         }
 
@@ -112,6 +113,56 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 "      #unity-footer { display: none; }\n" +
                 "    </style>\n";
             html = html.Replace("</head>", responsiveCss + "  </head>");
+            File.WriteAllText(indexPath, html);
+        }
+
+        private static void ApplyWebGlFavicons(string outputDir)
+        {
+            string webAssetsDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "WebAssets"));
+            string[] assetNames = { "favicon.svg", "favicon.ico", "apple-touch-icon.png" };
+            foreach (string name in assetNames)
+            {
+                string src = Path.Combine(webAssetsDir, name);
+                if (!File.Exists(src))
+                {
+                    throw new FileNotFoundException($"Missing WebGL favicon asset: {src}", src);
+                }
+                File.Copy(src, Path.Combine(outputDir, name), overwrite: true);
+            }
+
+            string templateDataDir = Path.Combine(outputDir, "TemplateData");
+            if (Directory.Exists(templateDataDir))
+            {
+                File.Copy(
+                    Path.Combine(webAssetsDir, "favicon.ico"),
+                    Path.Combine(templateDataDir, "favicon.ico"),
+                    overwrite: true);
+            }
+
+            string indexPath = Path.Combine(outputDir, "index.html");
+            if (!File.Exists(indexPath)) return;
+            string html = File.ReadAllText(indexPath);
+            const string marker = "<!-- unity-sandbox-favicons -->";
+            if (html.Contains(marker)) return;
+
+            const string faviconLinks =
+                "    " + marker + "\n" +
+                "    <link rel=\"icon\" href=\"favicon.svg\" type=\"image/svg+xml\">\n" +
+                "    <link rel=\"icon\" href=\"favicon.ico\" sizes=\"32x32\">\n" +
+                "    <link rel=\"apple-touch-icon\" href=\"apple-touch-icon.png\" sizes=\"180x180\">";
+            const string defaultShortcutLink = "    <link rel=\"shortcut icon\" href=\"TemplateData/favicon.ico\">";
+            if (html.Contains(defaultShortcutLink))
+            {
+                html = html.Replace(defaultShortcutLink, faviconLinks);
+            }
+            else if (html.Contains("<link rel=\"shortcut icon\" href=\"TemplateData/favicon.ico\">"))
+            {
+                html = html.Replace("<link rel=\"shortcut icon\" href=\"TemplateData/favicon.ico\">", faviconLinks);
+            }
+            else
+            {
+                html = html.Replace("</head>", faviconLinks + "\n  </head>");
+            }
             File.WriteAllText(indexPath, html);
         }
 

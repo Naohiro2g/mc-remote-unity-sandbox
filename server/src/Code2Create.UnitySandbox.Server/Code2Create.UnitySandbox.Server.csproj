@@ -5,7 +5,13 @@
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationIcon>Lan\Assets\launcher-app.ico</ApplicationIcon>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Lan\Assets\launcher-favicon.svg" LogicalName="Lan.launcher-favicon.svg" />
+    <EmbeddedResource Include="Lan\Assets\launcher-favicon.ico" LogicalName="Lan.launcher-favicon.ico" />
+    <EmbeddedResource Include="Lan\Assets\launcher-apple-touch-icon.png" LogicalName="Lan.launcher-apple-touch-icon.png" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Code2Create.UnitySandbox.World\Code2Create.UnitySandbox.World.csproj" />
   </ItemGroup>
