@@ -95,7 +95,10 @@ namespace Code2Create.UnitySandbox.Server.Lan
                     modifiedBlocks = world.ModifiedCellCount,
                     maxSetBlocksVolume = world.MaxSetBlocksVolume,
                     buildRange = world.BuildRange,
-                    lastError = controller.LastError
+                    worldSaveDir = options.WorldPersistence?.WorldDirectory,
+                    worldSaveEnabled = options.WorldPersistence != null && !options.WorldPersistence.IsWriteLocked,
+                    worldSaveFaulted = options.WorldPersistence?.IsWriteLocked ?? false,
+                    lastError = options.WorldPersistence?.LoadError ?? controller.LastError
                 });
             });
 

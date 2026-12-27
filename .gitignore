@@ -20,3 +20,6 @@ Thumbs.db
 **/bin/
 **/obj/
 TestResults/
+
+# Local world persistence fallback (./world/)
+world/

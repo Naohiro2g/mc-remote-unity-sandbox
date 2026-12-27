@@ -3,10 +3,12 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.WebSockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Code2Create.UnitySandbox.Server.Persistence;
 using Code2Create.UnitySandbox.World;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -29,6 +31,7 @@ namespace Code2Create.UnitySandbox.Server.Sync
         private readonly PairingRateLimiter rateLimiter;
         private readonly Func<DateTimeOffset> clock;
         private readonly int maxMessageBytes;
+        private readonly WorldPersistenceService? worldPersistence;
         private readonly ConcurrentDictionary<string, SyncConnection> connections = new ConcurrentDictionary<string, SyncConnection>(StringComparer.Ordinal);
         private readonly CancellationTokenSource hubStoppingCts = new CancellationTokenSource();
         private readonly object poseGate = new object();
@@ -44,7 +47,8 @@ namespace Code2Create.UnitySandbox.Server.Sync
             PairingRateLimiter? rateLimiter = null,
             Func<DateTimeOffset>? clock = null,
             ISandboxTokenStore? tokenStore = null,
-            int maxMessageBytes = 65_536)
+            int maxMessageBytes = 65_536,
+            WorldPersistenceService? worldPersistence = null)
         {
             if (maxMessageBytes <= 0) throw new ArgumentOutOfRangeException(nameof(maxMessageBytes));
             this.world = world ?? throw new ArgumentNullException(nameof(world));
@@ -54,10 +58,37 @@ namespace Code2Create.UnitySandbox.Server.Sync
             this.clock = clock ?? (() => DateTimeOffset.UtcNow);
             this.tokenStore = tokenStore ?? new InMemorySandboxTokenStore();
             this.maxMessageBytes = maxMessageBytes;
+            this.worldPersistence = worldPersistence;
+
+            if (this.worldPersistence != null)
+            {
+                foreach (PersistedViewerPose saved in this.worldPersistence.GetViewerPoses())
+                {
+                    viewerPoses[saved.PoseKey] = new ViewerPoseEntry
+                    {
+                        Dimension = saved.Dimension,
+                        X = saved.X,
+                        Y = saved.Y,
+                        Z = saved.Z,
+                        Yaw = saved.Yaw,
+                        Pitch = saved.Pitch,
+                        Flying = saved.Flying,
+                        HasPose = true,
+                        PoseSeq = 1,
+                        UpdatedAt = saved.UpdatedAt
+                    };
+                }
+            }
 
             this.world.BlockDeltaEmitted += OnBlockDeltaEmitted;
             this.world.ChatEmitted += OnChatEmitted;
             this.world.WorldReset += OnWorldReset;
+        }
+
+        public static string ComputeViewerPoseKey(string viewerId)
+        {
+            byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes("mcr-viewer-v1:" + viewerId.Trim()));
+            return Convert.ToHexString(hash).ToLowerInvariant();
         }
 
         public int ActiveConnectionCount => connections.Count;
@@ -81,9 +112,10 @@ namespace Code2Create.UnitySandbox.Server.Sync
             if (string.IsNullOrEmpty(viewerId)) return PlayerAccessStatus.AuthRequired;
             if (!IsViewerOnline(viewerId)) return PlayerAccessStatus.PlayerOffline;
 
+            string poseKey = ComputeViewerPoseKey(viewerId);
             lock (poseGate)
             {
-                ViewerPoseEntry entry = GetOrCreatePoseEntryLocked(viewerId);
+                ViewerPoseEntry entry = GetOrCreatePoseEntryLocked(poseKey);
                 state = entry.ToState();
                 return PlayerAccessStatus.Ok;
             }
@@ -169,9 +201,13 @@ namespace Code2Create.UnitySandbox.Server.Sync
                 var initialSnapshot = world.GetSnapshot();
                 var initialActive = conn.ViewerId != null ? bindingStore.GetActiveStreamForViewer(conn.ViewerId) : null;
                 await conn.SendAsync(BuildSnapshotJson(initialSnapshot, initialActive), loopToken).ConfigureAwait(false);
-                if (conn.ViewerId != null && TryBuildPersistedPoseJson(conn.ViewerId, out string initialPoseJson))
+                if (conn.ViewerId != null && TryBuildPersistedPoseJson(conn.ViewerId, out string initialPoseJson, out bool poseSeqBumped))
                 {
                     await conn.SendAsync(initialPoseJson, loopToken).ConfigureAwait(false);
+                    if (poseSeqBumped)
+                    {
+                        SendToViewerExcept(conn.ViewerId, conn.ConnectionId, initialPoseJson);
+                    }
                 }
 
                 var buffer = new byte[16 * 1024];
@@ -246,9 +282,13 @@ namespace Code2Create.UnitySandbox.Server.Sync
                     var active = conn.ViewerId != null ? bindingStore.GetActiveStreamForViewer(conn.ViewerId) : null;
                     string payload = BuildSnapshotJson(snapshot, active);
                     await conn.SendAsync(payload, cancellationToken).ConfigureAwait(false);
-                    if (conn.ViewerId != null && TryBuildPersistedPoseJson(conn.ViewerId, out string resyncPoseJson))
+                    if (conn.ViewerId != null && TryBuildPersistedPoseJson(conn.ViewerId, out string resyncPoseJson, out bool poseSeqBumped))
                     {
                         await conn.SendAsync(resyncPoseJson, cancellationToken).ConfigureAwait(false);
+                        if (poseSeqBumped)
+                        {
+                            SendToViewerExcept(conn.ViewerId, conn.ConnectionId, resyncPoseJson);
+                        }
                     }
                     break;
                 }
@@ -723,10 +763,13 @@ namespace Code2Create.UnitySandbox.Server.Sync
             if (string.IsNullOrEmpty(viewerId)) return PlayerAccessStatus.AuthRequired;
             if (!IsViewerOnline(viewerId)) return PlayerAccessStatus.PlayerOffline;
 
+            string poseKey = ComputeViewerPoseKey(viewerId);
+            DateTimeOffset now = clock();
+            PersistedViewerPose? toPersist = null;
             string payload;
             lock (poseGate)
             {
-                ViewerPoseEntry entry = GetOrCreatePoseEntryLocked(viewerId);
+                ViewerPoseEntry entry = GetOrCreatePoseEntryLocked(poseKey);
                 if (hasPos)
                 {
                     entry.Dimension = dimension;
@@ -739,22 +782,41 @@ namespace Code2Create.UnitySandbox.Server.Sync
                     entry.Yaw = SandboxWireNumbers.NormalizeYaw(normalizedYaw);
                     entry.Pitch = pitch;
                 }
+                entry.HasPose = true;
+                entry.UpdatedAt = now;
                 entry.PoseSeq++;
+                TrimViewerPosesLocked();
                 updated = entry.ToState();
-                payload = BuildPlayerPoseJson(entry.PoseSeq, hasPos, updated, hasRotation);
+                payload = BuildPlayerPoseJson(entry.PoseSeq, hasPos, updated, hasRotation, hasFlying: false, flying: false);
+                if (worldPersistence != null)
+                {
+                    toPersist = entry.ToPersistedPose(poseKey);
+                }
+            }
+
+            if (toPersist != null)
+            {
+                worldPersistence!.RecordViewerPose(toPersist);
             }
 
             SendToViewer(viewerId, payload);
             return PlayerAccessStatus.Ok;
         }
 
-        private bool TryBuildPersistedPoseJson(string viewerId, out string payload)
+        private bool TryBuildPersistedPoseJson(string viewerId, out string payload, out bool poseSeqBumped)
         {
+            poseSeqBumped = false;
+            string poseKey = ComputeViewerPoseKey(viewerId);
             lock (poseGate)
             {
-                if (viewerPoses.TryGetValue(viewerId, out var entry) && entry.PoseSeq > 0)
+                if (viewerPoses.TryGetValue(poseKey, out var entry) && entry.HasPose)
                 {
-                    payload = BuildPlayerPoseJson(entry.PoseSeq, true, entry.ToState(), true);
+                    if (entry.PoseSeq < 1)
+                    {
+                        entry.PoseSeq = 1;
+                        poseSeqBumped = true;
+                    }
+                    payload = BuildPlayerPoseJson(entry.PoseSeq, true, entry.ToState(), true, hasFlying: true, flying: entry.Flying);
                     return true;
                 }
             }
@@ -785,32 +847,81 @@ namespace Code2Create.UnitySandbox.Server.Sync
                 clientPoseSeq = seqToken.Value<long>();
             }
 
+            bool hasFlying = obj.TryGetValue("flying", StringComparison.Ordinal, out var flyingToken) &&
+                             flyingToken.Type == JTokenType.Boolean;
+            bool reportedFlying = hasFlying && flyingToken!.Value<bool>();
+
             double normalizedYaw = SandboxWireNumbers.NormalizeYaw(yaw);
             double clampedPitch = Math.Clamp(pitch, -90.0, 90.0);
+            string poseKey = ComputeViewerPoseKey(viewerId);
+            DateTimeOffset now = clock();
+            PersistedViewerPose? toPersist = null;
 
             lock (poseGate)
             {
-                ViewerPoseEntry entry = GetOrCreatePoseEntryLocked(viewerId);
+                ViewerPoseEntry entry = GetOrCreatePoseEntryLocked(poseKey);
                 if (clientPoseSeq < entry.PoseSeq)
                 {
                     return;
                 }
+                bool nextFlying = hasFlying ? reportedFlying : entry.Flying;
+                bool changed = !entry.HasPose ||
+                               entry.X != x ||
+                               entry.Y != y ||
+                               entry.Z != z ||
+                               entry.Yaw != normalizedYaw ||
+                               entry.Pitch != clampedPitch ||
+                               entry.Flying != nextFlying;
                 entry.X = x;
                 entry.Y = y;
                 entry.Z = z;
                 entry.Yaw = normalizedYaw;
                 entry.Pitch = clampedPitch;
+                entry.Flying = nextFlying;
+                entry.HasPose = true;
+                entry.UpdatedAt = now;
+                TrimViewerPosesLocked();
+                if (changed && worldPersistence != null)
+                {
+                    toPersist = entry.ToPersistedPose(poseKey);
+                }
+            }
+
+            if (toPersist != null)
+            {
+                worldPersistence!.RecordViewerPose(toPersist);
             }
         }
 
-        private ViewerPoseEntry GetOrCreatePoseEntryLocked(string viewerId)
+        private ViewerPoseEntry GetOrCreatePoseEntryLocked(string poseKey)
         {
-            if (!viewerPoses.TryGetValue(viewerId, out var entry))
+            if (!viewerPoses.TryGetValue(poseKey, out var entry))
             {
-                entry = new ViewerPoseEntry();
-                viewerPoses[viewerId] = entry;
+                entry = new ViewerPoseEntry
+                {
+                    UpdatedAt = clock()
+                };
+                viewerPoses[poseKey] = entry;
             }
             return entry;
+        }
+
+        private void TrimViewerPosesLocked()
+        {
+            if (viewerPoses.Count <= WorldPersistenceService.MaxViewerPoses)
+            {
+                return;
+            }
+
+            var keysToRemove = viewerPoses
+                .OrderByDescending(kv => kv.Value.UpdatedAt)
+                .Skip(WorldPersistenceService.MaxViewerPoses)
+                .Select(kv => kv.Key)
+                .ToArray();
+            for (int i = 0; i < keysToRemove.Length; i++)
+            {
+                viewerPoses.Remove(keysToRemove[i]);
+            }
         }
 
         private void SendToViewer(string viewerId, string payload)
@@ -818,6 +929,19 @@ namespace Code2Create.UnitySandbox.Server.Sync
             foreach (var conn in connections.Values)
             {
                 if (conn.IsOpen && string.Equals(conn.ViewerId, viewerId, StringComparison.Ordinal))
+                {
+                    _ = SendSafeAsync(conn, payload);
+                }
+            }
+        }
+
+        private void SendToViewerExcept(string viewerId, string excludeConnectionId, string payload)
+        {
+            foreach (var conn in connections.Values)
+            {
+                if (conn.IsOpen &&
+                    !string.Equals(conn.ConnectionId, excludeConnectionId, StringComparison.Ordinal) &&
+                    string.Equals(conn.ViewerId, viewerId, StringComparison.Ordinal))
                 {
                     _ = SendSafeAsync(conn, payload);
                 }
@@ -842,7 +966,13 @@ namespace Code2Create.UnitySandbox.Server.Sync
             }
         }
 
-        private static string BuildPlayerPoseJson(long poseSeq, bool hasPos, SandboxPlayerState state, bool hasRotation)
+        private static string BuildPlayerPoseJson(
+            long poseSeq,
+            bool hasPos,
+            SandboxPlayerState state,
+            bool hasRotation,
+            bool hasFlying,
+            bool flying)
         {
             var obj = new JObject
             {
@@ -863,6 +993,10 @@ namespace Code2Create.UnitySandbox.Server.Sync
             {
                 obj["yaw"] = SandboxWireNumbers.Yaw(state.Yaw);
                 obj["pitch"] = SandboxWireNumbers.Pitch(state.Pitch);
+            }
+            if (hasFlying)
+            {
+                obj["flying"] = flying;
             }
 
             return obj.ToString(Formatting.None);
@@ -894,10 +1028,16 @@ namespace Code2Create.UnitySandbox.Server.Sync
             public double Z { get; set; } = WorldConstants.DefaultSpawnZ;
             public double Yaw { get; set; } = WorldConstants.DefaultSpawnYaw;
             public double Pitch { get; set; } = WorldConstants.DefaultSpawnPitch;
+            public bool Flying { get; set; }
+            public bool HasPose { get; set; }
             public long PoseSeq { get; set; }
+            public DateTimeOffset UpdatedAt { get; set; }
 
             public SandboxPlayerState ToState() =>
                 new SandboxPlayerState(Dimension, X, Y, Z, Yaw, Pitch);
+
+            public PersistedViewerPose ToPersistedPose(string poseKey) =>
+                new PersistedViewerPose(poseKey, Dimension, X, Y, Z, Yaw, Pitch, Flying, UpdatedAt);
         }
     }
 }

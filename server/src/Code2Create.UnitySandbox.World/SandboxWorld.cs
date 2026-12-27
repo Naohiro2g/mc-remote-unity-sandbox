@@ -19,7 +19,7 @@ namespace Code2Create.UnitySandbox.World
         private volatile int buildRange;
 
         public SandboxBlockRegistry Registry { get; }
-        public InitialTerrain Terrain { get; }
+        public InitialTerrain Terrain { get; private set; }
         public int MaxSetBlocksVolume => maxSetBlocksVolume;
         public int BuildRange => buildRange;
 
@@ -307,18 +307,100 @@ namespace Code2Create.UnitySandbox.World
             return snapshot;
         }
 
+        public WorldSnapshot LoadState(
+            long worldEpoch,
+            long seq,
+            EasterEggMode easterEggMode,
+            IReadOnlyList<WorldBoxChange> regions,
+            bool emitReset = false)
+        {
+            if (worldEpoch < 1) throw new ArgumentOutOfRangeException(nameof(worldEpoch), "worldEpoch must be >= 1.");
+            if (seq < 0) throw new ArgumentOutOfRangeException(nameof(seq), "seq must be >= 0.");
+            if (!Enum.IsDefined(typeof(EasterEggMode), easterEggMode))
+            {
+                throw new ArgumentOutOfRangeException(nameof(easterEggMode), $"Unknown EasterEggMode: '{easterEggMode}'.");
+            }
+            if (regions == null) throw new ArgumentNullException(nameof(regions));
+
+            for (int i = 0; i < regions.Count; i++)
+            {
+                var change = regions[i];
+                if (change == null) throw new ArgumentException($"regions[{i}] must not be null.", nameof(regions));
+                if (change.Block == null) throw new ArgumentException($"regions[{i}].Block must not be null.", nameof(regions));
+                if (!WorldConstants.IsInBounds(change.Bounds.Min) || !WorldConstants.IsInBounds(change.Bounds.Max))
+                {
+                    throw new ArgumentOutOfRangeException(nameof(regions), $"regions[{i}] bounds are outside world limits.");
+                }
+            }
+
+            WorldResetEvent? resetEvent = null;
+            WorldSnapshot snapshot;
+            lock (gate)
+            {
+                if (Terrain.EasterEggMode != easterEggMode)
+                {
+                    Terrain = new InitialTerrain(Registry, easterEggMode);
+                }
+
+                modifiedChunks.Clear();
+                for (int i = 0; i < regions.Count; i++)
+                {
+                    var change = regions[i];
+                    var box = change.Bounds;
+                    var block = change.Block;
+                    for (int x = box.Min.X; x <= box.Max.X; x++)
+                    for (int y = box.Min.Y; y <= box.Max.Y; y++)
+                    for (int z = box.Min.Z; z <= box.Max.Z; z++)
+                    {
+                        SetCellInternal(x, y, z, block);
+                    }
+                }
+
+                WorldEpoch = worldEpoch;
+                Seq = seq;
+                if (emitReset)
+                {
+                    resetEvent = new WorldResetEvent(WorldEpoch, Seq);
+                }
+                snapshot = BuildSnapshotLocked();
+            }
+
+            if (resetEvent != null)
+            {
+                WorldReset?.Invoke(resetEvent);
+            }
+            return snapshot;
+        }
+
         public WorldSnapshot GetSnapshot()
         {
             lock (gate)
             {
-                var regions = new List<WorldBoxChange>();
-                foreach (var kv in modifiedChunks)
-                {
-                    CoalesceChunkRegions(kv.Key, kv.Value, regions);
-                }
-                return new WorldSnapshot(WorldEpoch, Seq, regions);
+                return BuildSnapshotLocked();
             }
         }
+
+        private WorldSnapshot BuildSnapshotLocked()
+        {
+            var keys = new List<ChunkKey>(modifiedChunks.Keys);
+            keys.Sort(ChunkKeyComparer);
+            var regions = new List<WorldBoxChange>();
+            for (int i = 0; i < keys.Count; i++)
+            {
+                var key = keys[i];
+                CoalesceChunkRegions(key, modifiedChunks[key], regions);
+            }
+            return new WorldSnapshot(WorldEpoch, Seq, regions);
+        }
+
+        private static readonly Comparer<ChunkKey> ChunkKeyComparer = Comparer<ChunkKey>.Create((a, b) =>
+        {
+            int cmp = a.Cx.CompareTo(b.Cx);
+            if (cmp != 0) return cmp;
+            cmp = a.Cy.CompareTo(b.Cy);
+            if (cmp != 0) return cmp;
+            return a.Cz.CompareTo(b.Cz);
+        });
 
         private static void ValidateCoordinateBounds(Int3 abs)
         {

@@ -102,9 +102,11 @@ namespace Code2Create.UnitySandbox.LocalDemo
         private bool hasOnlineSnapshot;
         private long lastAckedPoseSeq;
         private bool hasSentPoseSinceConnect;
+        private bool awaitingInitialSnapshot;
         private Vector3 lastSentPos;
         private float lastSentMcYaw;
         private float lastSentMcPitch;
+        private bool lastSentFlying;
         private float nextPoseSendAt;
         private GameObject targetOutlineRoot;
         private readonly LineRenderer[] targetOutlineLines = new LineRenderer[6];
@@ -384,6 +386,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
         private void OnSyncConnected()
         {
             hasSentPoseSinceConnect = false;
+            awaitingInitialSnapshot = true;
             nextPoseSendAt = 0f;
             lastAckedPoseSeq = 0;
         }
@@ -391,10 +394,11 @@ namespace Code2Create.UnitySandbox.LocalDemo
         private void OnPlayerPoseReceived(SyncPlayerPosePayload pose)
         {
             if (pose == null) return;
+            awaitingInitialSnapshot = false;
             lastAckedPoseSeq = pose.PoseSeq;
             if (walker == null) return;
 
-            walker.ApplyRemotePose(pose.HasPos, pose.Pos, pose.HasRotation, pose.Yaw, pose.Pitch);
+            walker.ApplyRemotePose(pose.HasPos, pose.Pos, pose.HasRotation, pose.Yaw, pose.Pitch, pose.HasFlying, pose.Flying);
             Physics.SyncTransforms();
             SendCurrentPoseImmediate();
         }
@@ -402,6 +406,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
         private void OnSnapshotReceived(SyncSnapshotPayload snap)
         {
             hasOnlineSnapshot = true;
+            awaitingInitialSnapshot = false;
             blocks.RebuildInitialTerrain();
             for (int i = 0; i < snap.Regions.Count; i++)
             {
@@ -745,16 +750,18 @@ namespace Code2Create.UnitySandbox.LocalDemo
         {
             if (walker == null) return;
             RefreshTargetOutline();
-            if (syncClient == null || !syncClient.IsConnected) return;
+            if (syncClient == null || !syncClient.IsConnected || awaitingInitialSnapshot) return;
             if (Time.unscaledTime < nextPoseSendAt) return;
 
             walker.GetMinecraftPose(out Vector3 pos, out float mcYaw, out float mcPitch);
+            bool isFlying = walker.IsFlying;
             if (!hasSentPoseSinceConnect ||
                 (pos - lastSentPos).sqrMagnitude > 0.000001f ||
                 Mathf.Abs(Mathf.DeltaAngle(mcYaw, lastSentMcYaw)) > 0.01f ||
-                Mathf.Abs(mcPitch - lastSentMcPitch) > 0.01f)
+                Mathf.Abs(mcPitch - lastSentMcPitch) > 0.01f ||
+                isFlying != lastSentFlying)
             {
-                SendPose(pos, mcYaw, mcPitch);
+                SendPose(pos, mcYaw, mcPitch, isFlying);
             }
         }
 
@@ -762,16 +769,17 @@ namespace Code2Create.UnitySandbox.LocalDemo
         {
             if (walker == null || syncClient == null || !syncClient.IsConnected) return;
             walker.GetMinecraftPose(out Vector3 pos, out float mcYaw, out float mcPitch);
-            SendPose(pos, mcYaw, mcPitch);
+            SendPose(pos, mcYaw, mcPitch, walker.IsFlying);
         }
 
-        private void SendPose(Vector3 pos, float mcYaw, float mcPitch)
+        private void SendPose(Vector3 pos, float mcYaw, float mcPitch, bool flying)
         {
-            if (syncClient != null && syncClient.SendPlayerPose(pos, mcYaw, mcPitch, lastAckedPoseSeq))
+            if (syncClient != null && syncClient.SendPlayerPose(pos, mcYaw, mcPitch, lastAckedPoseSeq, flying))
             {
                 lastSentPos = pos;
                 lastSentMcYaw = mcYaw;
                 lastSentMcPitch = mcPitch;
+                lastSentFlying = flying;
                 hasSentPoseSinceConnect = true;
                 nextPoseSendAt = Time.unscaledTime + 0.05f;
             }

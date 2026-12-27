@@ -32,7 +32,7 @@ Python（`minecraft-remote-api`）・Scratch（`scratch-editor`）・C#（`minec
 | 初期地形 | バニラのバイオーム地形（または平地プリセット） | **5×5＝25 区画**（外周 `150` ブロック余白を含む `[-400, 399]`、各区画 `[-48..48]` の `y=62` が草、区画間と外周は `y=61..60` の土、`y=59..-64` が石。各区画原点直下の `y % 10 == 0` にイースターエッグ） |
 | ブロックカタログ | バニラ全ブロック | **第1弾 39 種**（基本 10 種 + ウール 16 色 + 氷/ガラス/スライム/ハチミツ 6 種 + 建築用レンガ 7 種、`catalog.get` と `catalogHash` で通知）。通り抜け判定（`getHeight`）は `minecraft:air` のみ |
 | 物理・ワールドティック | 砂落下・水流・レッドストーン・TNT起爆・昼夜・天候あり | **物理シミュレーションなし**（静止セルモデル）。`tnt` の `unstable` 状態など許容プロパティは保持・返却するが自動変化・爆発はしない |
-| 永続化 | チャンクファイルやプレイヤーデータに保存 | **すべてインメモリ保持**。サーバー再起動でブロック・トークン・ペアリングは初期化（ランチャー「世界をリセット」はブロックのみ初期化しトークンとペアリングを維持） |
+| 永続化 | チャンクファイルやプレイヤーデータに保存 | トークン・ペアリングはインメモリ保持。世界差分（`regions`）とハッシュ化済み観察者姿勢（`viewerPoses`: `SHA-256("mcr-viewer-v1:" + viewerId)`・最大 64 件 LRU）は、`--profile lan` 既定または `--world-dir` / `UNITY_SANDBOX_WORLD_DIR` 明示指定時に `current.json`（控え `current.prev.json`）へ自動保存（`2026-12-27-05` Slice A）。コンテナ等で無指定時はインメモリ動作（`--no-save` 可） |
 | 対応 RPC メソッド | ブロック・プレイヤー・看板・Entity・雷・粒子・音・時間など全対応 | **20 メソッド対応**（`hello`, `auth.*`, `catalog.get`, `events.poll`, `chat.post`, `world.{setBlock,getBlock,setBlocks,getBlocks,getHeight}`, `player.{getPos,setPos,getPose,setPose,getDirection,setDirection}`, `build.{setDimension,setOrigin}`, `connection.flush`）。看板・Entity・雷・粒子・音等は未実装（`method_not_found`） |
 | 1回の `setBlocks` 上限 / `buildRange` | Paper 設定（`default_build_blocks` / `work.per_request` 等） | 既定は **`32,768` セル / `buildRange: 1000`**。`.NET箱庭` では起動オプション（`--max-setblocks`, `--build-range`）・環境変数・LANランチャー画面から再起動なしで緩和可能（例: `262,144` / `1,048,576`） |
 | 送り元制限と信頼プロキシ | McRemote 側の接続数・rate limit | 既定は同時 TCP `128`（hello 前 `64` / IP 別 `64`）、`auth.pairBegin` は IP 別 `60/分`（グローバル `20/秒`・`180/分`）。LAN モードではさらに緩和。Bridge や逆プロキシ経由の合算を防ぐ `--trusted-proxy-ips` を持つ |
@@ -58,5 +58,5 @@ Python（`minecraft-remote-api`）・Scratch（`scratch-editor`）・C#（`minec
    - 参加アプリは自身を識別する `viewerId` をクエリおよび送信メッセージに載せますが、他画面へのブロードキャストに他者の `viewerId` は含まれません。
    - `pairResult` / `streamUpdated` で届いた `activeStream`（`streamId`, `dimension`, `origin`）に従って現在ペアリング中の原点・状態を表示します。
 5. **プレイヤー位置・視点の双方向同期 (`playerPose`)**:
-   - クライアントからの `{ "type": "playerPose", "viewerId", "poseSeq", "pos", "yaw", "pitch" }` と、サーバーからの `player.setPos` / `setPose` / `setDirection` 等に伴う `{ "type": "playerPose", "poseSeq", ... }` を `poseSeq` で順序付けし、古い報告によるテレポート巻き戻りを防ぎます。
+   - クライアントからの `{ "type": "playerPose", "viewerId", "poseSeq", "pos", "yaw", "pitch", "flying?" }` と、サーバーからの `player.setPos` / `setPose` / `setDirection`・初期接続／再同期に伴う `{ "type": "playerPose", "poseSeq", ..., "flying?" }` を `poseSeq` で順序付けし、古い報告によるテレポート巻き戻りを防ぎます。
    - クライアント側の移動境界もサーバーと揃え、水平 `[-400, 400)` の範囲制限と極端な落下（例: `Y <= -100`）からのリスポーンを整合させます。

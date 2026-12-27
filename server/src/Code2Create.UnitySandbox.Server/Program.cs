@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Code2Create.UnitySandbox.Server;
 using Code2Create.UnitySandbox.Server.Lan;
+using Code2Create.UnitySandbox.Server.Persistence;
 using Code2Create.UnitySandbox.Server.Sync;
 using Code2Create.UnitySandbox.World;
 using Newtonsoft.Json.Linq;
@@ -24,6 +25,10 @@ string? profile = null;
 int httpPort = LanSettingsStore.DefaultHttpPort;
 bool explicitHttpPort = false;
 string? settingsPath = null;
+string? worldDirRaw = Environment.GetEnvironmentVariable("UNITY_SANDBOX_WORLD_DIR");
+string? noSaveEnv = Environment.GetEnvironmentVariable("UNITY_SANDBOX_NO_SAVE");
+bool noSave = string.Equals(noSaveEnv, "1", StringComparison.Ordinal) ||
+              string.Equals(noSaveEnv, "true", StringComparison.OrdinalIgnoreCase);
 bool openBrowser = false;
 bool pauseOnError = false;
 bool verboseLogs = string.Equals(Environment.GetEnvironmentVariable("UNITY_SANDBOX_VERBOSE_LOGS"), "1", StringComparison.Ordinal);
@@ -75,6 +80,14 @@ for (int i = 0; i < args.Length; i++)
     {
         settingsPath = args[++i];
     }
+    else if (args[i] == "--world-dir" && i + 1 < args.Length)
+    {
+        worldDirRaw = args[++i];
+    }
+    else if (args[i] == "--no-save")
+    {
+        noSave = true;
+    }
     else if (args[i] == "--trusted-proxy-ips" && i + 1 < args.Length)
     {
         trustedProxyIpsRaw = args[++i];
@@ -108,6 +121,15 @@ var trustedProxyIps = SandboxConnectionLimits.ParseTrustedProxyIps(trustedProxyI
 
 if (!string.Equals(profile, "lan", StringComparison.OrdinalIgnoreCase))
 {
+    string? resolvedWorldDir = WorldPersistenceService.ResolveWorldDirectory(worldDirRaw, noSave, isLanProfile: false);
+    var world = new SandboxWorld(
+        maxSetBlocksVolume: explicitMaxSetBlocks ?? WorldConstants.DefaultMaxSetBlocksVolume,
+        buildRange: explicitBuildRange ?? WorldConstants.DefaultBuildRange);
+    using var persistence = resolvedWorldDir != null
+        ? new WorldPersistenceService(resolvedWorldDir, world, serverVersion)
+        : null;
+    persistence?.LoadInitialState();
+
     var app = SandboxServerApp.Build(new SandboxServerOptions
     {
         ListenUrl = listenUrl,
@@ -120,10 +142,13 @@ if (!string.Equals(profile, "lan", StringComparison.OrdinalIgnoreCase))
         Limits = new SandboxConnectionLimits
         {
             TrustedProxyIps = trustedProxyIps
-        }
+        },
+        SharedWorld = world,
+        WorldPersistence = persistence
     });
 
     await app.RunAsync();
+    persistence?.FlushSync();
     return 0;
 }
 
@@ -135,6 +160,8 @@ return await RunLanSupervisorAsync(
     explicitHttpPort ? httpPort : null,
     explicitTcpPort ? tcpPort : null,
     settingsPath,
+    worldDirRaw,
+    noSave,
     openBrowser,
     pauseOnError,
     verboseLogs,
@@ -150,6 +177,8 @@ static async Task<int> RunLanSupervisorAsync(
     int? explicitHttpPort,
     int? explicitTcpPort,
     string? settingsPath,
+    string? worldDirRaw,
+    bool noSave,
     bool openBrowser,
     bool pauseOnError,
     bool verboseLogs,
@@ -195,10 +224,15 @@ static async Task<int> RunLanSupervisorAsync(
         return 0;
     }
 
+    string? resolvedWorldDir = WorldPersistenceService.ResolveWorldDirectory(worldDirRaw, noSave, isLanProfile: true);
     var limits = SandboxConnectionLimits.CreateLanDefault(trustedProxyIps);
     int maxSetBlocksVolume = explicitMaxSetBlocks ?? loadedSettings.MaxSetBlocksVolume;
     int buildRange = explicitBuildRange ?? loadedSettings.BuildRange;
     var sharedWorld = new SandboxWorld(maxSetBlocksVolume: maxSetBlocksVolume, buildRange: buildRange);
+    using var persistence = resolvedWorldDir != null
+        ? new WorldPersistenceService(resolvedWorldDir, sharedWorld, serverVersion)
+        : null;
+    persistence?.LoadInitialState();
     var sharedBindingStore = new InMemoryViewerStreamBindingStore();
     var sharedTokenStore = new InMemorySandboxTokenStore();
     var sharedPairingStore = new InMemoryPairingApprovalStore(
@@ -250,6 +284,7 @@ static async Task<int> RunLanSupervisorAsync(
             VerboseConsoleLogging = verboseLogs,
             LauncherController = controller,
             SharedWorld = sharedWorld,
+            WorldPersistence = persistence,
             SharedBindingStore = sharedBindingStore,
             SharedTokenStore = sharedTokenStore,
             SharedPairingStore = sharedPairingStore
@@ -301,7 +336,7 @@ static async Task<int> RunLanSupervisorAsync(
             return 2;
         }
 
-        PrintLanStartupBanner(serverVersion, lanOpen, httpPort, tcpPort, launcherUrl);
+        PrintLanStartupBanner(serverVersion, lanOpen, httpPort, tcpPort, launcherUrl, persistence);
 
         if (openBrowser && !browserOpened)
         {
@@ -331,6 +366,7 @@ static async Task<int> RunLanSupervisorAsync(
         {
             await app.DisposeAsync();
         }
+        persistence?.FlushSync();
 
         if (signal.Kind == LauncherSignalKind.Rebind)
         {
@@ -402,7 +438,13 @@ static void PrintPortConflictMessage(int httpPort, int tcpPort, Exception ex)
     Console.Error.WriteLine("============================================================");
 }
 
-static void PrintLanStartupBanner(string version, bool lanOpen, int httpPort, int tcpPort, string launcherUrl)
+static void PrintLanStartupBanner(
+    string version,
+    bool lanOpen,
+    int httpPort,
+    int tcpPort,
+    string launcherUrl,
+    WorldPersistenceService? persistence)
 {
     Console.WriteLine();
     Console.WriteLine("============================================================");
@@ -411,6 +453,18 @@ static void PrintLanStartupBanner(string version, bool lanOpen, int httpPort, in
     Console.WriteLine($"  ランチャー画面: {launcherUrl}");
     Console.WriteLine($"  Unity Web (このPC): http://127.0.0.1:{httpPort}/");
     Console.WriteLine($"  リモコン TCP (このPC): 127.0.0.1:{tcpPort}");
+    if (persistence == null)
+    {
+        Console.WriteLine("  世界データ保存: 無効 (--no-save / インメモリ)");
+    }
+    else if (persistence.IsWriteLocked)
+    {
+        Console.WriteLine($"  世界データ保存: 保護停止中（読込エラー） {persistence.CurrentFilePath}");
+    }
+    else
+    {
+        Console.WriteLine($"  世界データ保存: {persistence.CurrentFilePath}");
+    }
     if (lanOpen)
     {
         var candidates = LanNetworkDetector.DetectLanIpv4Candidates();
