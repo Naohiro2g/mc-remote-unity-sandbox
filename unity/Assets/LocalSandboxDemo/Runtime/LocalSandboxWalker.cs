@@ -266,7 +266,14 @@ namespace Code2Create.UnitySandbox.LocalDemo
             mcPitch = pitch == 0f ? 0f : pitch;
         }
 
-        internal void ApplyRemotePose(bool hasPos, Vector3 targetPos, bool hasRotation, float mcYaw, float mcPitch)
+        internal void ApplyRemotePose(
+            bool hasPos,
+            Vector3 targetPos,
+            bool hasRotation,
+            float mcYaw,
+            float mcPitch,
+            bool hasFlying = false,
+            bool flying = false)
         {
             if (body == null) return;
             Quaternion targetRot = hasRotation
@@ -293,6 +300,12 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 {
                     View.transform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
                 }
+            }
+
+            if (hasFlying)
+            {
+                isFlying = flying;
+                verticalSpeed = 0f;
             }
         }
 

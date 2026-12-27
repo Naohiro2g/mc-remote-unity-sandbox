@@ -69,6 +69,8 @@ namespace Code2Create.UnitySandbox.LocalDemo
         public bool HasRotation;
         public float Yaw;
         public float Pitch;
+        public bool HasFlying;
+        public bool Flying;
     }
 
     internal enum SyncStatusKind
@@ -199,18 +201,19 @@ namespace Code2Create.UnitySandbox.LocalDemo
             return SendRawJson($"{{\"type\":\"chat\",\"viewerId\":\"{EscapeJson(viewerId)}\",\"message\":\"{EscapeJson(message)}\"}}");
         }
 
-        internal bool SendPlayerPose(Vector3 pos, float mcYaw, float mcPitch, long poseSeq)
+        internal bool SendPlayerPose(Vector3 pos, float mcYaw, float mcPitch, long poseSeq, bool flying = false)
         {
-            return SendRawJson(BuildPlayerPoseJson(viewerId, pos, mcYaw, mcPitch, poseSeq));
+            return SendRawJson(BuildPlayerPoseJson(viewerId, pos, mcYaw, mcPitch, poseSeq, flying));
         }
 
-        internal static string BuildPlayerPoseJson(string viewerId, Vector3 pos, float mcYaw, float mcPitch, long poseSeq)
+        internal static string BuildPlayerPoseJson(string viewerId, Vector3 pos, float mcYaw, float mcPitch, long poseSeq, bool flying = false)
         {
             return "{\"type\":\"playerPose\",\"viewerId\":\"" + EscapeJson(viewerId) +
                    "\",\"poseSeq\":" + poseSeq.ToString(CultureInfo.InvariantCulture) +
                    ",\"pos\":[" + FormatJsonFloat(pos.x) + "," + FormatJsonFloat(pos.y) + "," + FormatJsonFloat(pos.z) +
                    "],\"yaw\":" + FormatJsonFloat(mcYaw) +
-                   ",\"pitch\":" + FormatJsonFloat(mcPitch) + "}";
+                   ",\"pitch\":" + FormatJsonFloat(mcPitch) +
+                   ",\"flying\":" + (flying ? "true" : "false") + "}";
         }
 
         internal static bool TryParsePlayerPoseJsonForValidation(
@@ -477,6 +480,8 @@ namespace Code2Create.UnitySandbox.LocalDemo
                     Vector3 pos = Vector3.zero;
                     bool hasPos = GetBool(root, "hasPos") && TryParseVector3(root, "pos", out pos);
                     bool hasRotation = GetBool(root, "hasRotation");
+                    bool hasFlying = root.ContainsKey("flying") && root["flying"] is bool;
+                    bool flying = hasFlying && (bool)root["flying"];
                     var pose = new SyncPlayerPosePayload
                     {
                         PoseSeq = GetLong(root, "poseSeq"),
@@ -484,9 +489,11 @@ namespace Code2Create.UnitySandbox.LocalDemo
                         Pos = pos,
                         HasRotation = hasRotation,
                         Yaw = hasRotation ? GetFloat(root, "yaw") : 0f,
-                        Pitch = hasRotation ? GetFloat(root, "pitch") : 0f
+                        Pitch = hasRotation ? GetFloat(root, "pitch") : 0f,
+                        HasFlying = hasFlying,
+                        Flying = flying
                     };
-                    if (pose.HasPos || pose.HasRotation)
+                    if (pose.HasPos || pose.HasRotation || pose.HasFlying)
                     {
                         PlayerPoseReceived?.Invoke(pose);
                     }

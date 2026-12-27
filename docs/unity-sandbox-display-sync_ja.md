@@ -1,6 +1,6 @@
 # .NET箱庭・Unity Webアプリ：表示同期とローカルWebビルド設計
 
-> 参照ナレッジコミット: `c7d10270dc7e435efc33718dd6111e3dfbb06717` (`2026-11-14-01` .. `2026-12-14-01` 反映)\
+> 参照ナレッジコミット: `0f91884045956bafa606918ef71699f8aa93c6c4` (`2026-11-14-01` .. `2026-12-27-05` 反映)\
 > 確認Unity版: `6000.6.8f1 (237b6593792b)` (Built-in Render Pipeline, WebGL)
 
 ## 1. 構成と責務の分離
@@ -17,13 +17,13 @@
 
 Bridge 経由の Scratch および一般の McRemote クライアント向けに、McRemote と同じ改行区切り JSON-RPC 2.0 を TCP で受け付ける。
 
-- **起動オプション**：`--url`（既定 `http://127.0.0.1:5080`）、`--web-root`（WebGL ビルド出力先）、`--tcp-host`（既定 `127.0.0.1`）、`--tcp-port`（既定 `25585`）、`--server-version`（省略時は `VERSION` 等から自動解決）、`--trusted-proxy-ips`（環境変数 `UNITY_SANDBOX_TRUSTED_PROXY_IPS`）、`--max-setblocks`（環境変数 `UNITY_SANDBOX_MAX_SETBLOCKS`）、`--build-range`（環境変数 `UNITY_SANDBOX_BUILD_RANGE`）、および LAN セット用 `--profile lan`（`--http-port` 既定 `8701`、`--settings`, `--open-browser`, `--pause-on-error`）。`/healthz` は `status`, `version`, `protocol`, `worldEpoch`, `seq`, `connections`, `tcpPort` を返す。
+- **起動オプション**：`--url`（既定 `http://127.0.0.1:5080`）、`--web-root`（WebGL ビルド出力先）、`--tcp-host`（既定 `127.0.0.1`）、`--tcp-port`（既定 `25585`）、`--server-version`（省略時は `VERSION` 等から自動解決）、`--trusted-proxy-ips`（環境変数 `UNITY_SANDBOX_TRUSTED_PROXY_IPS`）、`--max-setblocks`（環境変数 `UNITY_SANDBOX_MAX_SETBLOCKS`）、`--build-range`（環境変数 `UNITY_SANDBOX_BUILD_RANGE`）、`--world-dir`（環境変数 `UNITY_SANDBOX_WORLD_DIR`）、`--no-save`（環境変数 `UNITY_SANDBOX_NO_SAVE=1`）、および LAN セット用 `--profile lan`（`--http-port` 既定 `8701`、`--settings`, `--open-browser`, `--pause-on-error`）。`/healthz` は `status`, `version`, `protocol`, `worldEpoch`, `seq`, `connections`, `tcpPort` を返す。
 - **pre-hello ゲート**：`hello` 完了前は `hello` と `auth.*`（`auth.pairBegin`, `auth.pairPoll`）のみ許可し、その他のメソッドには `expected_hello`（`code: -32000`）を返して TCP 接続を閉じる。
 - **ペアリングと `viewerId` 紐付け**：
   - `auth.pairBegin` は `pairing_id` と 6 桁 ASCII の `pair_code`（有効期間 `120` 秒）を発行する。
   - `Unity Webアプリ` 側が `/ws/sync` 上で `/mcremote pair NNN-NNN` を承認すると、その画面の `viewerId` に紐づく `streamId` と別 UUID（`player`）に対し Bearer token（`mcrs_...` / `mcrl_...`）が発行される。
   - `auth.pairPoll` は `pairing_id` で相関するため TCP 接続を跨いでも動作し（Bridge の ~10 秒切断・別 TCP 接続に対応）、`ok` を返した後に当該 `pairing_id` を削除する（以降の再ポーリングは `pair_not_found`）。
-  - トークン・`viewerId` ⇔ `streamId` 紐付け・ワールド状態はすべてインメモリのみに保持する（`2026-11-15-06`）。世界リセット（`world.Reset()`）は地形を初期化して `worldEpoch` を進めるが token と紐付けは維持し、**サーバープロセス再起動時はすべて破棄**されて再起動前のトークンは `token_not_found`（`-32000`）で拒否される。
+  - トークン・`viewerId` ⇔ `streamId` 紐付けはすべてインメモリのみに保持し、**サーバープロセス再起動時は破棄**されて再起動前のトークンは `token_not_found`（`-32000`）で拒否される（`2026-11-15-06`）。世界データ（初期地形差分 `regions`）およびハッシュ化済み観察者姿勢 `viewerPoses`（`SHA-256("mcr-viewer-v1:" + viewerId)` 鍵・最大 64 件 LRU）は、`2026-12-27-05` の 3 段解決（①明示 `--world-dir` / `UNITY_SANDBOX_WORLD_DIR`、`--no-save` 無効化、非 root Docker 等は明示指定時のみ有効 ②LAN 既定で親フォルダー名 `mc-remote-dotnet-sandbox-LAN` ガード下の上流 `mc-remote/worlds/dotnet-sandbox/` または `../worlds/dotnet-sandbox/` ③`./world/` フォールバック）で有効なときのみ `current.json` / `current.prev.json` へ非圧縮 UTF-8 JSON 保存される。世界リセット（`world.Reset()`）は地形を初期化して `worldEpoch` を進めるが token と紐付けは維持し、稼働中の観察者を強制テレポートしない。
 - **`hello` 応答**：`protocol` は `WorldConstants.ProtocolVersion`（`2400.3.0` では `"24.1.0"`。同一 major `24` の `"24.0.0"` クライアントも互換受理、不一致時は `protocol_mismatch`）、`mc_version: "1.21.11"`、`supported_mc_versions: ["1.21.11"]`、`server: { "name": "mc-remote-unity-sandbox", "version": "<VERSION単一ソース>" }`（`2026-11-14-03`・`2026-11-15-04` 準拠の object 形）、`dimension: "minecraft:overworld"`、既定 `origin: [200, 0, 200]`（`2026-12-01-03`、5×5 区画の区画 24＝最南東角）、`world_constants: { "y_sea": 62 }`、`dimension_constants: { "minecraft:overworld": { "y_min": -64, "y_max": 319, "y_steve_min": -64, "y_steve_max": 320, "y_ground": 63, "y_sea": 62, "y_lava": null, "y_cloud": null } }`（`2026-12-09-04`）、`permissions: { "online": true, "offline": true, "buildRange": 1000 }`、`player`（`viewerId` とは別の UUID）、`catalogHash` を返す。
 - **対応メソッド**：`hello`, `auth.pairBegin`, `auth.pairPoll`, `catalog.get`, `events.poll`（ペアリング済み画面の通常チャットを `chat_posted` として配送。`/` 開始コマンド・`chat.post`・未ペアリング画面チャットは除外）, `chat.post`, `world.setBlock`, `world.getBlock`, `world.setBlocks`（FAST notification 含む／既定 `32,768` 超過時は `block_count_limit_exceeded`、`--max-setblocks` や `/launcher` で緩和可能）, `world.getBlocks`（`x/y/z` 昇順・軸長 `<= 10`・最大 `1,000` セル超過で世界境界前に `work_limit_exceeded`）, `world.getHeight`（任意 `max_y` 対応・`minecraft:air` のみ passable・未検出時は `height_not_found`・水平範囲外は `out_of_bounds`）, `player.getPos`, `player.setPos`, `player.getPose`, `player.setPose`, `player.getDirection`, `player.setDirection`（ペアリング済み画面の一人称歩行者 `viewerId` を対象とし、接続中の `/ws/sync` が無ければ `player_offline`、水平 `[-400, 400)` または高さ `[-64, 320]` の範囲外への設定は副作用前に `out_of_bounds`、ゼロベクトルは `zero_direction`）, `build.setDimension`, `build.setOrigin`, `connection.flush`。未対応メソッドには `method_not_found`（`-32601`）を返す。
 
@@ -38,11 +38,11 @@ Bridge 経由の Scratch および一般の McRemote クライアント向けに
 | S → C | `chat` | `worldEpoch`, `seq`, `streamId`, `message` | `chat.post` や通常ブラウザチャット等の通知。 |
 | S → C | `streamUpdated` | `activeStream` (`streamId`, `dimension`, `origin`) | ペアリング確定後、または原点変更時に該当 `viewerId` の画面へ送信。 |
 | S → C | `pairResult` | `approved`, `pairCode`, `reason`, `remainingAttempts`, `activeStream` | ペアリングコード検証結果（成功／期限切れ／一致せず／レート制限）。 |
-| S → C | `playerPose` | `poseSeq`, `hasPos`, `pos`, `hasRotation`, `yaw`, `pitch` | `player.setPos`/`setPose`/`setDirection` および再接続・`resync` 時の位置・視線同期を該当 `viewerId` の画面のみへ送信（`viewerId` 非露出）。 |
+| S → C | `playerPose` | `poseSeq`, `hasPos`, `pos`, `hasRotation`, `yaw`, `pitch`, `flying?` | `player.setPos`/`setPose`/`setDirection` および初期接続・再接続・`resync` 時の位置・視線・（任意）飛行状態同期を該当 `viewerId` の画面のみへ送信（`viewerId` 非露出）。 |
 | C → S | `resync` | `viewerId` | 現在時点の `snapshot` 再送を要求。 |
 | C → S | `approvePair` | `viewerId`, `pairCode` | `NNN-NNN` コード承認を要求。 |
 | C → S | `chat` | `viewerId`, `message` | `/mcremote pair NNN-NNN` は `approvePair` と同じ検証・レート制限を通す。通常テキストは **ペアリング済み画面** からのみ全員ブロードキャストとアクティブセッションへの `chat_posted` 捕捉を行い、**未ペアリング画面** からは他画面へ流さず送信元画面へ `streamId: "local"` でエコーのみ返す。 |
-| C → S | `playerPose` | `viewerId`, `poseSeq`, `pos` (`[x,y,z]`), `yaw`, `pitch` | Unity Web の一人称歩行者位置・視線をサーバーへ報告（`BuildPlayerPoseJson` により有効 JSON として直列化）。サーバー発行 `poseSeq` より古い報告は無視してテレポート巻き戻りを防ぐ。 |
+| C → S | `playerPose` | `viewerId`, `poseSeq`, `pos` (`[x,y,z]`), `yaw`, `pitch`, `flying?` | Unity Web の一人称歩行者位置・視線・（任意）飛行状態をサーバーへ報告（`BuildPlayerPoseJson` により有効 JSON として直列化）。サーバー発行 `poseSeq` より古い報告は無視してテレポート巻き戻りを防ぐ。 |
 
 ## 4. 設計上の3つの論点に対する方針（`unity-first-slice-followup_ja.md` 対応）
 
@@ -79,7 +79,7 @@ Bridge 経由の Scratch および一般の McRemote クライアント向けに
 - **バージョン管理（`2026-11-15-04`, `2026-11-17-01`, `2026-11-19-01`, `2026-11-19-02`）**: リポジトリ直下の `VERSION`（LTS 系列 `2321.2.0`／最新版 `2400.0.0rc1` 等）を単一ソースとし、サーバーの `hello.server.version` / `/healthz`、Unity WebGL ビルド時の `PlayerSettings.bundleVersion`（`DemoEditor.BuildWebGL`）、コンテナの OCI ラベル（`org.opencontainers.image.version`）へ伝搬する。
 - **コンテナ構成（`2026-11-15-05`, `2026-11-17-02`, `2026-11-17-03`）**: `Dockerfile` は `.NET` サーバーの `Release` publish 出力、WebGL 静的成果物（`/app/wwwroot`）、`/app/LICENSE`、および `THIRD-PARTY-NOTICES.txt`（`/app/THIRD-PARTY-NOTICES.txt` と配信ルート `/app/wwwroot/THIRD-PARTY-NOTICES.txt`）を単一ランタイムコンテナへ同梱し、`USER $APP_UID`（UID `1654`、非 root ユーザー）で実行する。OCI ラベル `org.opencontainers.image.licenses` は `2026-11-17-03` に基づき `"MIT"` とし、第三者の権利表示・SIL OFL 1.1 全文は `THIRD-PARTY-NOTICES.txt` へ収録する。
   - **公開ポート**: `8080/tcp`（HTTP WebGL + `/ws/sync` + `/healthz`）、`25585/tcp`（TCP JSON-RPC 2.0）。
-  - **ボリューム**: 不要（状態・トークン・紐付けはすべてインメモリ保持、`2026-11-15-06`）。
+  - **ボリューム**: 標準サーバー／非 root Docker は既定インメモリ（`2026-11-15-06`）。世界データを永続化する運用では、`--world-dir <path>` または `UNITY_SANDBOX_WORLD_DIR` を指定して書き込み可能ディレクトリをマウントする（`2026-12-27-05`）。
   - **候補タグ運用（`2026-11-17-02`）**: `scripts/build-container.sh` は `VERSION` を確定した GitHub コミットから `ghcr.io/naohiro2g/mc-remote-unity-sandbox:candidate-<7桁>` としてビルドし、凍結前公開タグでの GHCR 照合後に同一ダイジェストへ `v2321.2.0` を付与する（通常のローカル `build-container.sh` 自体は自動 `push` を行わない）。
 
 ## 7. 外部 TCP 開放に伴うサーバー資源制限（`2026-11-20-04`, McRemote `2026-10-07-02` 準拠）

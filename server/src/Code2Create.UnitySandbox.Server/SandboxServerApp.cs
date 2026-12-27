@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using Code2Create.UnitySandbox.Server.Lan;
+using Code2Create.UnitySandbox.Server.Persistence;
 using Code2Create.UnitySandbox.Server.Sync;
 using Code2Create.UnitySandbox.Server.Tcp;
 using Code2Create.UnitySandbox.World;
@@ -105,6 +106,7 @@ public sealed class SandboxServerOptions
     public bool VerboseConsoleLogging { get; init; } = false;
     public LanLauncherController? LauncherController { get; init; }
     public SandboxWorld? SharedWorld { get; init; }
+    public WorldPersistenceService? WorldPersistence { get; init; }
     public IViewerStreamBindingStore? SharedBindingStore { get; init; }
     public ISandboxTokenStore? SharedTokenStore { get; init; }
     public IPairingApprovalStore? SharedPairingStore { get; init; }
@@ -193,7 +195,8 @@ public static class SandboxServerApp
             sp.GetRequiredService<PairingRateLimiter>(),
             options.Clock,
             sp.GetRequiredService<ISandboxTokenStore>(),
-            limits.MaxWebSocketMessageBytes));
+            limits.MaxWebSocketMessageBytes,
+            options.WorldPersistence));
         builder.Services.AddSingleton(sp => new TcpJsonRpcServer(
             sp.GetRequiredService<SandboxWorld>(),
             sp.GetRequiredService<IViewerStreamBindingStore>(),
@@ -211,7 +214,8 @@ public static class SandboxServerApp
             pairBeginRateLimiter: sp.GetRequiredService<PairBeginRateLimiter>()));
         builder.Services.AddHostedService(sp => new TcpServerHostedService(
             sp.GetRequiredService<TcpJsonRpcServer>(),
-            sp.GetRequiredService<DisplaySyncHub>()));
+            sp.GetRequiredService<DisplaySyncHub>(),
+            options.WorldPersistence));
 
         var app = builder.Build();
         var syncHub = app.Services.GetRequiredService<DisplaySyncHub>();
@@ -220,6 +224,13 @@ public static class SandboxServerApp
             try
             {
                 syncHub.CloseAllConnectionsAsync().GetAwaiter().GetResult();
+            }
+            catch
+            {
+            }
+            try
+            {
+                options.WorldPersistence?.FlushSync();
             }
             catch
             {
@@ -338,11 +349,16 @@ public static class SandboxServerApp
     {
         private readonly TcpJsonRpcServer tcpServer;
         private readonly DisplaySyncHub syncHub;
+        private readonly WorldPersistenceService? worldPersistence;
 
-        public TcpServerHostedService(TcpJsonRpcServer tcpServer, DisplaySyncHub syncHub)
+        public TcpServerHostedService(
+            TcpJsonRpcServer tcpServer,
+            DisplaySyncHub syncHub,
+            WorldPersistenceService? worldPersistence)
         {
             this.tcpServer = tcpServer;
             this.syncHub = syncHub;
+            this.worldPersistence = worldPersistence;
         }
 
         public Task StartAsync(CancellationToken cancellationToken)
@@ -361,6 +377,13 @@ public static class SandboxServerApp
             {
             }
             await tcpServer.StopAsync().ConfigureAwait(false);
+            try
+            {
+                worldPersistence?.FlushSync();
+            }
+            catch
+            {
+            }
         }
     }
 }
