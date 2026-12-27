@@ -137,43 +137,6 @@ public class LanLauncherTests
     }
 
     [Fact]
-    public void LanSettingsStoreDoesNotCreateOnReadAndRoundtripsOnSave()
-    {
-        string tempDir = Path.Combine(Path.GetTempPath(), "mcremote-lan-test-" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            Directory.CreateDirectory(tempDir);
-            string filePath = Path.Combine(tempDir, "settings.json");
-
-            var defaults = LanSettingsStore.LoadOrDefault(filePath);
-            Assert.False(defaults.LanOpen);
-            Assert.Equal(8701, defaults.HttpPort);
-            Assert.Equal(25585, defaults.TcpPort);
-            Assert.False(File.Exists(filePath));
-
-            LanSettingsStore.Save(filePath, new LanSettings
-            {
-                LanOpen = true,
-                HttpPort = 8701,
-                TcpPort = 25585
-            });
-            Assert.True(File.Exists(filePath));
-
-            var reloaded = LanSettingsStore.LoadOrDefault(filePath);
-            Assert.True(reloaded.LanOpen);
-            Assert.Equal(8701, reloaded.HttpPort);
-            Assert.Equal(25585, reloaded.TcpPort);
-        }
-        finally
-        {
-            if (Directory.Exists(tempDir))
-            {
-                Directory.Delete(tempDir, recursive: true);
-            }
-        }
-    }
-
-    [Fact]
     public async Task SharedWorldAndTokensSurviveHotRebindWithActiveWebSocket()
     {
         var limits = SandboxConnectionLimits.CreateLanDefault();

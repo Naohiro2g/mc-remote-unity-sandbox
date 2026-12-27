@@ -62,7 +62,7 @@ namespace Code2Create.UnitySandbox.Server.Lan
             {
                 MaxSetBlocksVolume = maxSetBlocksVolume > 0 ? maxSetBlocksVolume : World.WorldConstants.DefaultMaxSetBlocksVolume;
                 BuildRange = buildRange >= 0 ? buildRange : World.WorldConstants.DefaultBuildRange;
-                SaveSettingsLocked(LanOpen);
+                SaveSettingsLocked();
             }
         }
 
@@ -81,11 +81,9 @@ namespace Code2Create.UnitySandbox.Server.Lan
                 LastError = null;
                 if (nextLanOpen == LanOpen)
                 {
-                    SaveSettingsLocked(nextLanOpen);
                     return false;
                 }
 
-                SaveSettingsLocked(nextLanOpen);
                 signalSource.TrySetResult(new LauncherControlSignal(LauncherSignalKind.Rebind, nextLanOpen));
                 return true;
             }
@@ -132,12 +130,12 @@ namespace Code2Create.UnitySandbox.Server.Lan
             return false;
         }
 
-        private void SaveSettingsLocked(bool lanOpen)
+        private void SaveSettingsLocked()
         {
             if (string.IsNullOrWhiteSpace(SettingsFilePath)) return;
             LanSettingsStore.Save(SettingsFilePath, new LanSettings
             {
-                LanOpen = lanOpen,
+                LanOpen = false,
                 HttpPort = HttpPort,
                 TcpPort = TcpPort,
                 MaxSetBlocksVolume = MaxSetBlocksVolume,

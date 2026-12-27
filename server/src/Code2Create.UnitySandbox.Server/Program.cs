@@ -186,12 +186,9 @@ static async Task<int> RunLanSupervisorAsync(
     int? explicitMaxSetBlocks,
     int? explicitBuildRange)
 {
-    string resolvedSettingsPath = string.IsNullOrWhiteSpace(settingsPath)
-        ? Path.Combine(Directory.GetCurrentDirectory(), "settings.json")
-        : Path.GetFullPath(settingsPath);
-
-    var loadedSettings = LanSettingsStore.LoadOrDefault(
-        resolvedSettingsPath,
+    var loadedSettings = LanSettingsStore.LoadWithMigration(
+        settingsPath,
+        out string resolvedSettingsPath,
         explicitHttpPort ?? LanSettingsStore.DefaultHttpPort,
         explicitTcpPort ?? WorldConstants.DefaultTcpPort);
 
@@ -315,14 +312,6 @@ static async Task<int> RunLanSupervisorAsync(
             {
                 pendingBindError = $"LANに公開 (0.0.0.0) への切り替えに失敗しました（ポート {httpPort} / {tcpPort} の競合または権限不足）: {ex.Message}";
                 lanOpen = false;
-                LanSettingsStore.Save(resolvedSettingsPath, new LanSettings
-                {
-                    LanOpen = false,
-                    HttpPort = httpPort,
-                    TcpPort = tcpPort,
-                    MaxSetBlocksVolume = sharedWorld.MaxSetBlocksVolume,
-                    BuildRange = sharedWorld.BuildRange
-                });
                 continue;
             }
 

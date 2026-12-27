@@ -124,7 +124,7 @@ def render_markdown(version: str, protocol: str, os_label: str, startup_file: st
     lines.extend([
         "## ライセンス・同梱物について",
         "",
-        "同梱コンポーネントのライセンス表記は `NOTICE_ja.md` および `data/wwwroot/THIRD-PARTY-NOTICES.txt` をご確認ください。",
+        "同梱コンポーネントのライセンス表記は `NOTICE_ja.md` および `data/webapps/unity-app/THIRD-PARTY-NOTICES.txt` をご確認ください。",
         "",
     ])
     return "\n".join(lines)
@@ -216,7 +216,7 @@ def render_html(version: str, protocol: str, os_label: str, startup_file: str, s
     {sections_html}
     <section>
       <h2>ライセンス・同梱物について</h2>
-      <p>同梱コンポーネントのライセンス表記は同フォルダーの <code>NOTICE_ja.md</code> および <code>data/wwwroot/THIRD-PARTY-NOTICES.txt</code> をご確認ください。</p>
+      <p>同梱コンポーネントのライセンス表記は同フォルダーの <code>NOTICE_ja.md</code> および <code>data/webapps/unity-app/THIRD-PARTY-NOTICES.txt</code> をご確認ください。</p>
     </section>
   </main>
 </body>
@@ -228,18 +228,18 @@ def render_notice(version: str) -> str:
     return f"""# 同梱ソフトウェアとライセンス表記（v{version}）
 
 本パッケージ（.NET箱庭サーバー ＋ Unity Webアプリ LANセット）には、以下のソフトウェアおよびアセットが含まれています。
-各ライセンスの全文・詳細は `data/wwwroot/THIRD-PARTY-NOTICES.txt` をご確認ください。
+各ライセンスの全文・詳細は `data/webapps/unity-app/THIRD-PARTY-NOTICES.txt` をご確認ください。
 
 1. **mc-remote-unity-sandbox**（.NET箱庭サーバー / 世界モデル / ローカルデモスクリプト）
    - ライセンス: MIT License（Copyright (c) 2026 Naohiro Tsuji）
-2. **Noto Sans Mono CJK JP サブセットフォント**（`data/wwwroot/Build/WebGL.data` 内）
-   - ライセンス: SIL Open Font License Version 1.1（全文は `data/wwwroot/THIRD-PARTY-NOTICES.txt` に収録）
+2. **Noto Sans Mono CJK JP サブセットフォント**（`data/webapps/unity-app/Build/WebGL.data` 内）
+   - ライセンス: SIL Open Font License Version 1.1（全文は `data/webapps/unity-app/THIRD-PARTY-NOTICES.txt` に収録）
 3. **Newtonsoft.Json (13.0.4)**
    - ライセンス: MIT License
 4. **.NET Runtime / ASP.NET Core Runtime 9.0（self-contained 同梱ランタイム）**
    - ライセンス: MIT License（Copyright (c) .NET Foundation and Contributors）
 5. **Unity WebGL Player Runtime（Unity 6000.6.8f1）**
-   - 対象: `data/wwwroot/Build/WebGL.loader.js`, `WebGL.framework.js`, `WebGL.wasm`, `data/wwwroot/TemplateData/*`
+   - 対象: `data/webapps/unity-app/Build/WebGL.loader.js`, `WebGL.framework.js`, `WebGL.wasm`, `data/webapps/unity-app/TemplateData/*`
    - Copyright (c) Unity Technologies ApS and its licensors. All rights reserved.
    - Unity Terms of Service / Unity Companion License に基づき再配布しています（MIT ライセンスの対象外です）。
 """
@@ -256,7 +256,7 @@ def render_startup_script(os_id: str, version: str, commit: str) -> tuple[str, b
             f"set \"UNITY_SANDBOX_GIT_COMMIT={commit}\"\r\n"
             "\"%~dp0data\\server\\Code2Create.UnitySandbox.Server.exe\" "
             "--profile lan --http-port 8701 --tcp-port 25585 "
-            "--web-root \"%~dp0data\\wwwroot\" --settings \"%~dp0settings.json\" "
+            "--web-root \"%~dp0data\\webapps\\unity-app\" "
             "--open-browser --pause-on-error %*\r\n"
             "set \"EXIT_CODE=%ERRORLEVEL%\"\r\n"
             "if not \"%EXIT_CODE%\"==\"0\" (\r\n"
@@ -283,8 +283,7 @@ def render_startup_script(os_id: str, version: str, commit: str) -> tuple[str, b
             "  --profile lan \\\n"
             "  --http-port 8701 \\\n"
             "  --tcp-port 25585 \\\n"
-            "  --web-root \"$SCRIPT_DIR/data/wwwroot\" \\\n"
-            "  --settings \"$SCRIPT_DIR/settings.json\" \\\n"
+            "  --web-root \"$SCRIPT_DIR/data/webapps/unity-app\" \\\n"
             "  --open-browser \\\n"
             "  --pause-on-error \\\n"
             "  \"$@\"\n"
@@ -303,8 +302,7 @@ def render_startup_script(os_id: str, version: str, commit: str) -> tuple[str, b
             "  --profile lan \\\n"
             "  --http-port 8701 \\\n"
             "  --tcp-port 25585 \\\n"
-            "  --web-root \"$SCRIPT_DIR/data/wwwroot\" \\\n"
-            "  --settings \"$SCRIPT_DIR/settings.json\" \\\n"
+            "  --web-root \"$SCRIPT_DIR/data/webapps/unity-app\" \\\n"
             "  --open-browser \\\n"
             "  \"$@\"\n"
         )
