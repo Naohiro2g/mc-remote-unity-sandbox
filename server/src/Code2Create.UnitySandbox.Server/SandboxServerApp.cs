@@ -318,7 +318,13 @@ public static class SandboxServerApp
         }
 
         string defaultWwwroot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
-        return Directory.Exists(defaultWwwroot) ? defaultWwwroot : null;
+        if (Directory.Exists(defaultWwwroot))
+        {
+            return defaultWwwroot;
+        }
+
+        string lanWebApp = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "webapps", "unity-app"));
+        return Directory.Exists(lanWebApp) ? lanWebApp : null;
     }
 
     private static int TryParseUrlPort(string url, int fallback)

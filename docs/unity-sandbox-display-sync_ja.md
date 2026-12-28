@@ -1,6 +1,6 @@
 # .NET箱庭・Unity Webアプリ：表示同期とローカルWebビルド設計
 
-> 参照ナレッジコミット: `0f91884045956bafa606918ef71699f8aa93c6c4` (`2026-11-14-01` .. `2026-12-27-05` 反映)\
+> 参照ナレッジコミット: `f45075c869e0d9d34d2f5717d11537cf6c67c7fb` (`2026-11-14-01` .. `2026-12-27-05` 反映)\
 > 確認Unity版: `6000.6.8f1 (237b6593792b)` (Built-in Render Pipeline, WebGL)
 
 ## 1. 構成と責務の分離
@@ -17,7 +17,7 @@
 
 Bridge 経由の Scratch および一般の McRemote クライアント向けに、McRemote と同じ改行区切り JSON-RPC 2.0 を TCP で受け付ける。
 
-- **起動オプション**：`--url`（既定 `http://127.0.0.1:5080`）、`--web-root`（WebGL ビルド出力先）、`--tcp-host`（既定 `127.0.0.1`）、`--tcp-port`（既定 `25585`）、`--server-version`（省略時は `VERSION` 等から自動解決）、`--trusted-proxy-ips`（環境変数 `UNITY_SANDBOX_TRUSTED_PROXY_IPS`）、`--max-setblocks`（環境変数 `UNITY_SANDBOX_MAX_SETBLOCKS`）、`--build-range`（環境変数 `UNITY_SANDBOX_BUILD_RANGE`）、`--world-dir`（環境変数 `UNITY_SANDBOX_WORLD_DIR`）、`--no-save`（環境変数 `UNITY_SANDBOX_NO_SAVE=1`）、および LAN セット用 `--profile lan`（`--http-port` 既定 `8701`、`--settings`, `--open-browser`, `--pause-on-error`）。`/healthz` は `status`, `version`, `protocol`, `worldEpoch`, `seq`, `connections`, `tcpPort` を返す。
+- **起動オプション**：`--url`（既定 `http://127.0.0.1:5080`）、`--web-root`（WebGL ビルド出力先。省略時は `wwwroot/`、なければ `../webapps/unity-app/`）、`--tcp-host`（既定 `127.0.0.1`）、`--tcp-port`（既定 `25585`）、`--server-version`（省略時は `VERSION` 等から自動解決）、`--trusted-proxy-ips`（環境変数 `UNITY_SANDBOX_TRUSTED_PROXY_IPS`）、`--max-setblocks`（環境変数 `UNITY_SANDBOX_MAX_SETBLOCKS`）、`--build-range`（環境変数 `UNITY_SANDBOX_BUILD_RANGE`）、`--world-dir`（環境変数 `UNITY_SANDBOX_WORLD_DIR`）、`--no-save`（環境変数 `UNITY_SANDBOX_NO_SAVE=1`）、および LAN セット用 `--profile lan`（`--http-port` 既定 `8701`、`--settings`, `--open-browser`, `--pause-on-error`；パッケージ内は `data/server/` と `data/webapps/unity-app/` に分離し、明示 `--settings` 省略時は親フォルダー名 `mc-remote-dotnet-sandbox-LAN` または既存 `../settings.json` ありなら `../settings.json`［未作成時に兄弟旧 `<version>/settings.json` があれば初回引き継ぎ］、非該当時は `./settings.json` へフォールバック。`LanOpen` は非永続化で毎回 `127.0.0.1` 起動、`2026-12-27-02`）。`/healthz` は `status`, `version`, `protocol`, `worldEpoch`, `seq`, `connections`, `tcpPort` を返す。
 - **pre-hello ゲート**：`hello` 完了前は `hello` と `auth.*`（`auth.pairBegin`, `auth.pairPoll`）のみ許可し、その他のメソッドには `expected_hello`（`code: -32000`）を返して TCP 接続を閉じる。
 - **ペアリングと `viewerId` 紐付け**：
   - `auth.pairBegin` は `pairing_id` と 6 桁 ASCII の `pair_code`（有効期間 `120` 秒）を発行する。

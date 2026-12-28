@@ -70,7 +70,7 @@ for pair in "${TARGETS[@]}"; do
   PKG_DIR="${STAGE_ROOT}/mc-remote-dotnet-sandbox-LAN/${SANDBOX_VERSION}"
   PUB_LOG="${TMP_WORK}/publish-${OS_ID}.log"
 
-  mkdir -p "${PKG_DIR}/data/server" "${PKG_DIR}/data/wwwroot"
+  mkdir -p "${PKG_DIR}/data/server" "${PKG_DIR}/data/webapps/unity-app"
 
   echo "==> Publishing .NET 9 self-contained (${RID}) ..."
   if ! dotnet publish "$SERVER_CSPROJ" \
@@ -94,8 +94,8 @@ for pair in "${TARGETS[@]}"; do
       --verify-dir "${PKG_DIR}/data/server"
   fi
 
-  cp -a "${ROOT_DIR}/${WEBGL_DIST}/." "${PKG_DIR}/data/wwwroot/"
-  cp "${ROOT_DIR}/THIRD-PARTY-NOTICES.txt" "${PKG_DIR}/data/wwwroot/THIRD-PARTY-NOTICES.txt"
+  cp -a "${ROOT_DIR}/${WEBGL_DIST}/." "${PKG_DIR}/data/webapps/unity-app/"
+  cp "${ROOT_DIR}/THIRD-PARTY-NOTICES.txt" "${PKG_DIR}/data/webapps/unity-app/THIRD-PARTY-NOTICES.txt"
 
   python3 "${ROOT_DIR}/scripts/lan/generate_lan_docs.py" \
     --pkg-dir "$PKG_DIR" \
