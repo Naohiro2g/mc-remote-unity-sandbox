@@ -17,7 +17,7 @@
     </mask>
   </defs>
 
-  <!-- Full-bleed red cube with extending fuse line, knocked out at bottom-right -->
+  <!-- Full-bleed red cube with 6-point gray fuse line, knocked out at bottom-right -->
   <g mask="url(#cubeKnockoutMask)">
     <polygon points="16,1.4 29.4,8.7 16,16.0 2.6,8.7" fill="#E45A4A"/>
     <polygon points="2.6,8.7 16,16.0 16,30.6 2.6,23.3" fill="#C6483C"/>
@@ -25,8 +25,8 @@
     <polygon points="29.4,8.7 16,16.0 16,30.6 29.4,23.3" fill="#9B352D"/>
     <polygon points="29.4,13.5 16,20.8 16,26.3 29.4,19.0" fill="#D2D7E0"/>
     <polyline points="2.6,8.7 16,16.0 29.4,8.7" fill="none" stroke="#F6ABA1" stroke-width="0.95" stroke-linecap="round" stroke-linejoin="round" opacity="0.78"/>
-    <polyline points="16.0,8.7 19.8,10.8 15.6,13.1 9.8,9.8 25.6,1.2"
-              fill="none" stroke="#1D1E24" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    <polyline points="15.88,7.83 13.24,5.54 9.89,8.69 14.81,12.24 22.14,9.92 21.34,2.23"
+              fill="none" stroke="#505050" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
 
   <!-- Larger slate-silver gear readable on both light and dark tab bars -->

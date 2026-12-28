@@ -96,6 +96,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
 
             ApplyResponsiveWebGlLayout(outputDir);
             ApplyWebGlFavicons(outputDir);
+            ApplyWebGlOgpMeta(outputDir);
             Debug.Log($"LOCAL_SANDBOX_WEBGL_BUILD_PASS: {outputDir} ({report.summary.totalSize} bytes)");
         }
 
@@ -121,7 +122,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
         private static void ApplyWebGlFavicons(string outputDir)
         {
             string webAssetsDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "WebAssets"));
-            string[] assetNames = { "favicon.svg", "favicon.ico", "apple-touch-icon.png" };
+            string[] assetNames = { "favicon.svg", "favicon.ico", "apple-touch-icon.png", "ogp.jpg" };
             foreach (string name in assetNames)
             {
                 string src = Path.Combine(webAssetsDir, name);
@@ -165,6 +166,34 @@ namespace Code2Create.UnitySandbox.LocalDemo
             {
                 html = html.Replace("</head>", faviconLinks + "\n  </head>");
             }
+            File.WriteAllText(indexPath, html);
+        }
+
+        private static void ApplyWebGlOgpMeta(string outputDir)
+        {
+            string indexPath = Path.Combine(outputDir, "index.html");
+            if (!File.Exists(indexPath)) return;
+            string html = File.ReadAllText(indexPath);
+            const string marker = "<!-- unity-sandbox-ogp -->";
+            if (html.Contains(marker)) return;
+
+            const string ogpMeta =
+                "    " + marker + "\n" +
+                "    <meta name=\"description\" content=\"ブラウザですぐ試せる3D箱庭（アカウント不要・Scratch / Python / Rust 対応）。 / 3D browser sandbox for mc-remote — no account needed, works with Scratch, Python &amp; Rust.\" />\n" +
+                "    <meta property=\"og:type\" content=\"website\" />\n" +
+                "    <meta property=\"og:site_name\" content=\"mc-remote (マイクラリモコン)\" />\n" +
+                "    <meta property=\"og:title\" content=\"Unity Webアプリ (.NET箱庭) | mc-remote Unity Web App\" />\n" +
+                "    <meta property=\"og:description\" content=\"ブラウザですぐ試せる3D箱庭（アカウント不要・Scratch / Python / Rust 対応）。 / 3D browser sandbox for mc-remote — no account needed, works with Scratch, Python &amp; Rust.\" />\n" +
+                "    <meta property=\"og:url\" content=\"https://unity-app.mc-remote.com/\" />\n" +
+                "    <meta property=\"og:image\" content=\"https://unity-app.mc-remote.com/ogp.jpg\" />\n" +
+                "    <meta property=\"og:image:width\" content=\"1200\" />\n" +
+                "    <meta property=\"og:image:height\" content=\"630\" />\n" +
+                "    <meta property=\"og:image:alt\" content=\"Unity Webアプリ (.NET箱庭) — mc-remote Unity Web App 3D Browser Sandbox\" />\n" +
+                "    <meta name=\"twitter:card\" content=\"summary_large_image\" />\n" +
+                "    <meta name=\"twitter:title\" content=\"Unity Webアプリ (.NET箱庭) | mc-remote Unity Web App\" />\n" +
+                "    <meta name=\"twitter:description\" content=\"ブラウザですぐ試せる3D箱庭（アカウント不要・Scratch / Python / Rust 対応）。 / 3D browser sandbox for mc-remote — no account needed, works with Scratch, Python &amp; Rust.\" />\n" +
+                "    <meta name=\"twitter:image\" content=\"https://unity-app.mc-remote.com/ogp.jpg\" />\n";
+            html = html.Replace("</head>", ogpMeta + "  </head>");
             File.WriteAllText(indexPath, html);
         }
 
