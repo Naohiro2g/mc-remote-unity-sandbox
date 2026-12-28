@@ -124,6 +124,45 @@ var SandboxWebSocketPlugin = {
             return "";
         },
 
+        readCookie: function (name) {
+            if (typeof document === "undefined" || !document.cookie) return "";
+            var prefix = name + "=";
+            var parts = document.cookie.split(";");
+            for (var i = 0; i < parts.length; i++) {
+                var item = parts[i].trim();
+                if (item.indexOf(prefix) === 0) {
+                    var rawVal = item.substring(prefix.length);
+                    try { return decodeURIComponent(rawVal); } catch (e) { return rawVal; }
+                }
+            }
+            return "";
+        },
+
+        buildLangCookieString: function (lang, protocol, hostname) {
+            if (protocol !== "http:" && protocol !== "https:") return "";
+            var host = String(hostname || "").toLowerCase();
+            var attrs = [
+                "mc_remote_lang=" + encodeURIComponent(lang),
+                "Path=/",
+                "Max-Age=31536000",
+                "SameSite=Lax"
+            ];
+            if (host === "mc-remote.com" || (host.length > 14 && host.slice(-14) === ".mc-remote.com")) {
+                attrs.push("Domain=.mc-remote.com");
+                attrs.push("Secure");
+            } else if (protocol === "https:") {
+                attrs.push("Secure");
+            }
+            return attrs.join("; ");
+        },
+
+        writeLangCookie: function (lang) {
+            if (typeof window === "undefined" || !window.location || typeof document === "undefined") return;
+            var cookieStr = sandboxWsState.buildLangCookieString(lang, window.location.protocol, window.location.hostname);
+            if (!cookieStr) return;
+            try { document.cookie = cookieStr; } catch (e) {}
+        },
+
         ensureChatInput: function () {
             if (sandboxWsState.chatInput) return sandboxWsState.chatInput;
             if (typeof document === "undefined" || !document.createElement) return null;
@@ -506,34 +545,40 @@ var SandboxWebSocketPlugin = {
             var q = "";
             if (typeof window !== "undefined" && window.location) {
                 var params = new URLSearchParams(window.location.search || "");
-                q = params.get("lang") || "";
+                q = (params.get("lang") || "").trim();
             }
             if (q) {
                 resolved = sandboxWsState.normalizeLanguage(q) || "en";
             } else {
-                var saved = "";
-                if (typeof window !== "undefined" && window.localStorage) {
-                    try {
-                        saved = window.localStorage.getItem("mc_remote_sandbox_lang") || "";
-                    } catch (e) {}
-                }
-                if (saved) {
-                    resolved = sandboxWsState.normalizeLanguage(saved) || "en";
-                } else if (typeof navigator !== "undefined") {
-                    var found = "";
-                    if (navigator.languages && navigator.languages.length > 0) {
-                        for (var i = 0; i < navigator.languages.length; i++) {
-                            var match = sandboxWsState.normalizeLanguage(navigator.languages[i]);
-                            if (match) {
-                                found = match;
-                                break;
+                var cookieLang = (sandboxWsState.readCookie("mc_remote_lang") || "").trim();
+                if (cookieLang) {
+                    resolved = sandboxWsState.normalizeLanguage(cookieLang) || "en";
+                } else {
+                    var saved = "";
+                    if (typeof window !== "undefined" && window.localStorage) {
+                        try {
+                            saved = (window.localStorage.getItem("mc_remote_lang") ||
+                                     window.localStorage.getItem("mc_remote_sandbox_lang") || "").trim();
+                        } catch (e) {}
+                    }
+                    if (saved) {
+                        resolved = sandboxWsState.normalizeLanguage(saved) || "en";
+                    } else if (typeof navigator !== "undefined") {
+                        var found = "";
+                        if (navigator.languages && navigator.languages.length > 0) {
+                            for (var i = 0; i < navigator.languages.length; i++) {
+                                var match = sandboxWsState.normalizeLanguage(navigator.languages[i]);
+                                if (match) {
+                                    found = match;
+                                    break;
+                                }
                             }
                         }
+                        if (!found && navigator.language) {
+                            found = sandboxWsState.normalizeLanguage(navigator.language);
+                        }
+                        resolved = found || "en";
                     }
-                    if (!found && navigator.language) {
-                        found = sandboxWsState.normalizeLanguage(navigator.language);
-                    }
-                    resolved = found || "en";
                 }
             }
             if (typeof document !== "undefined" && document.documentElement) {
@@ -556,10 +601,13 @@ var SandboxWebSocketPlugin = {
                 document.documentElement.lang = lang;
             } catch (e) {}
         }
-        if (typeof window === "undefined" || !window.localStorage) return;
-        try {
-            window.localStorage.setItem("mc_remote_sandbox_lang", lang);
-        } catch (e) {}
+        if (typeof window !== "undefined" && window.localStorage) {
+            try {
+                window.localStorage.setItem("mc_remote_lang", lang);
+                window.localStorage.setItem("mc_remote_sandbox_lang", lang);
+            } catch (e) {}
+        }
+        sandboxWsState.writeLangCookie(lang);
     },
 
     SandboxWsSyncChatInputLayout: function (nx, ny, nw, nh, placeholderPtr, visible) {
