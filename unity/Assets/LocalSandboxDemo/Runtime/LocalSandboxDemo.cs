@@ -40,6 +40,11 @@ namespace Code2Create.UnitySandbox.LocalDemo
         private const float DoubleTapThreshold = 0.35f;
         private const float CoordShadowOffsetPx = 0.8f;
         internal const float MaxTargetDistance = 16f;
+        private const int NightGlowLightCount = 6;
+        private const float NightGlowRadius = 28f;
+        private const float CelestialSkyDistance = 520f;
+        private const float LinearFogStartDistance = 160f;
+        private const float LinearFogEndDistance = 460f;
 
         private static readonly string[] GalleryDyeColors =
         {
@@ -65,6 +70,14 @@ namespace Code2Create.UnitySandbox.LocalDemo
         private GUIStyle langItemStyle;
         private GUIStyle langItemActiveStyle;
         private Texture2D globeIconTexture;
+        private Texture2D sunIconTexture;
+        private Texture2D moonIconTexture;
+        private Texture2D pauseIconTexture;
+        private Texture2D playIconTexture;
+        private GUIStyle timeReadoutStyle;
+        private GUIStyle iconButtonStyle;
+        private GUIStyle timeSliderStyle;
+        private GUIStyle timeSliderThumbStyle;
         private Texture2D darkBoxBgTexture;
         private Texture2D langMenuBgTexture;
         private Texture2D langItemActiveBgTexture;
@@ -113,10 +126,18 @@ namespace Code2Create.UnitySandbox.LocalDemo
         private readonly Vector3[] outlineLoopPoints = new Vector3[4];
         private readonly Vector3[] outlineEdgePoints = new Vector3[2];
         private Vector3Int? currentTargetCell;
+        private readonly DemoDayNightState dayNight = new DemoDayNightState();
+        private Light celestialLight;
+        private GameObject sunDiscObject;
+        private GameObject moonDiscObject;
+        private readonly Light[] nightGlowLights = new Light[NightGlowLightCount];
+        private readonly List<Vector3> luminousAnchors = new List<Vector3>(NightGlowLightCount);
 
         internal DemoBlocks Blocks => blocks;
         internal Camera View => walker.View;
         internal Vector3Int DisplayOrigin => displayOrigin;
+        internal DemoDayNightState DayNight => dayNight;
+        internal Light[] NightGlowLights => nightGlowLights;
         internal bool HasRegisteredBlockMaterial(string blockId) => palette != null && palette.HasBlockMaterial(blockId);
         internal bool IsTargetOutlineActive => targetOutlineRoot != null && targetOutlineRoot.activeSelf;
         internal Vector3Int? CurrentTargetCell => currentTargetCell;
@@ -160,14 +181,35 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 CreatePlotLabel(i, origin, color);
             }
 
+            ConfigureQualityAndRenderSettings();
+
             var sunObject = new GameObject("Demo sun");
             sunObject.transform.SetParent(generated.transform, false);
             sunObject.transform.position = DemoCoordinates.McToUnityPos(new Vector3(100f, 160f, 100f));
-            sunObject.transform.rotation = Quaternion.Euler(48, -30, 0);
-            var sun = sunObject.AddComponent<Light>();
-            sun.type = LightType.Directional;
-            sun.intensity = 1.15f;
-            sun.shadows = LightShadows.Soft;
+            celestialLight = sunObject.AddComponent<Light>();
+            celestialLight.type = LightType.Directional;
+            celestialLight.shadows = LightShadows.Soft;
+            celestialLight.shadowBias = 0.04f;
+            celestialLight.shadowNormalBias = 0.45f;
+            RenderSettings.sun = celestialLight;
+
+            sunDiscObject = CreateCelestialDisc("Demo sun disc", 44f, palette.SunDisc);
+            moonDiscObject = CreateCelestialDisc("Demo moon disc", 36f, palette.MoonDisc);
+
+            for (int i = 0; i < NightGlowLightCount; i++)
+            {
+                var lightGo = new GameObject($"NightGlowLight_{i}");
+                lightGo.transform.SetParent(generated.transform, false);
+                var pt = lightGo.AddComponent<Light>();
+                pt.type = LightType.Point;
+                pt.color = new Color(0.76f, 0.96f, 0.92f);
+                pt.range = 18f;
+                pt.shadows = LightShadows.None;
+                pt.renderMode = LightRenderMode.ForcePixel;
+                pt.intensity = 0f;
+                pt.enabled = false;
+                nightGlowLights[i] = pt;
+            }
 
             blocks = new DemoBlocks(generated.transform, palette);
             Populate(false);
@@ -179,6 +221,9 @@ namespace Code2Create.UnitySandbox.LocalDemo
             walker.Initialize(displayOrigin);
             CreateTargetOutline();
             RefreshTargetOutline();
+
+            dayNight.Reset();
+            ApplyDayNightEnvironment(forceImmediate: true);
 
             string ver = string.IsNullOrEmpty(Application.version) ? "2400.3.0" : Application.version;
             AddChatLine(DemoText.WelcomeMessage(currentLang, ver));
@@ -263,6 +308,8 @@ namespace Code2Create.UnitySandbox.LocalDemo
             if (mainRenderer != null)
             {
                 mainRenderer.sortingOrder = 1;
+                mainRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                mainRenderer.receiveShadows = false;
             }
 
             var shadowGo = new GameObject("Shadow");
@@ -288,6 +335,149 @@ namespace Code2Create.UnitySandbox.LocalDemo
             if (shadowRenderer != null)
             {
                 shadowRenderer.sortingOrder = 0;
+                shadowRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                shadowRenderer.receiveShadows = false;
+            }
+        }
+
+        private static void ConfigureQualityAndRenderSettings()
+        {
+            QualitySettings.shadows = ShadowQuality.All;
+            QualitySettings.shadowDistance = 200f;
+            QualitySettings.pixelLightCount = Mathf.Max(QualitySettings.pixelLightCount, NightGlowLightCount);
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.Linear;
+            RenderSettings.fogStartDistance = LinearFogStartDistance;
+            RenderSettings.fogEndDistance = LinearFogEndDistance;
+        }
+
+        private GameObject CreateCelestialDisc(string name, float size, Material material)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            go.name = name;
+            go.transform.SetParent(generated.transform, false);
+            go.transform.localScale = new Vector3(size, size, 1f);
+            go.layer = 2;
+            var col = go.GetComponent<Collider>();
+            if (col != null) DemoPalette.Release(col);
+            var r = go.GetComponent<Renderer>();
+            if (r != null)
+            {
+                r.sharedMaterial = material;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.receiveShadows = false;
+            }
+            return go;
+        }
+
+        internal void SetTimeOfDay(float tick, bool? isRunning = null)
+        {
+            dayNight.SetTick(tick);
+            if (isRunning.HasValue)
+            {
+                dayNight.IsRunning = isRunning.Value;
+                dayNight.ForceShadowSync = true;
+            }
+            ApplyDayNightEnvironment(forceImmediate: true);
+        }
+
+        private void ApplyDayNightEnvironment(bool forceImmediate)
+        {
+            DemoSkySample sample = DemoDayNight.SampleSky(dayNight.Tick);
+
+            if (View != null)
+            {
+                View.backgroundColor = sample.SkyColor;
+            }
+
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.Linear;
+            RenderSettings.fogColor = sample.SkyColor;
+            RenderSettings.fogStartDistance = LinearFogStartDistance;
+            RenderSettings.fogEndDistance = LinearFogEndDistance;
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = sample.AmbientSkyColor;
+            RenderSettings.ambientEquatorColor = sample.AmbientEquatorColor;
+            RenderSettings.ambientGroundColor = sample.AmbientGroundColor;
+            RenderSettings.reflectionIntensity = sample.ReflectionIntensity;
+
+            if (celestialLight != null)
+            {
+                celestialLight.color = sample.LightColor;
+                celestialLight.intensity = sample.LightIntensity;
+                celestialLight.shadowStrength = sample.ShadowStrength;
+
+                float shadowTick = forceImmediate ? DemoDayNight.WrapTick(dayNight.Tick) : dayNight.QuantizeShadowTick();
+                if (forceImmediate || dayNight.ForceShadowSync || Mathf.Abs(shadowTick - dayNight.LastShadowTick) >= 0.5f)
+                {
+                    DemoSkySample shadowSample = DemoDayNight.SampleSky(shadowTick);
+                    celestialLight.transform.rotation = DemoDayNight.DirectionalLightRotation(in shadowSample);
+                    dayNight.LastShadowTick = shadowTick;
+                    dayNight.ForceShadowSync = false;
+                }
+            }
+
+            if (View != null)
+            {
+                Vector3 eyePos = View.transform.position;
+                if (sunDiscObject != null)
+                {
+                    bool showSun = sample.McSunDir.y > -0.18f;
+                    if (sunDiscObject.activeSelf != showSun) sunDiscObject.SetActive(showSun);
+                    if (showSun)
+                    {
+                        sunDiscObject.transform.position = eyePos + sample.UnitySunDir * CelestialSkyDistance;
+                        sunDiscObject.transform.rotation = Quaternion.LookRotation(
+                            sample.UnitySunDir,
+                            DemoDayNight.SafeUp(sample.UnitySunDir, sample.UnityOrbitPoleUp));
+                    }
+                }
+                if (moonDiscObject != null)
+                {
+                    bool showMoon = sample.McMoonDir.y > -0.18f;
+                    if (moonDiscObject.activeSelf != showMoon) moonDiscObject.SetActive(showMoon);
+                    if (showMoon)
+                    {
+                        moonDiscObject.transform.position = eyePos + sample.UnityMoonDir * CelestialSkyDistance;
+                        moonDiscObject.transform.rotation = Quaternion.LookRotation(
+                            sample.UnityMoonDir,
+                            DemoDayNight.SafeUp(sample.UnityMoonDir, sample.UnityOrbitPoleUp));
+                    }
+                }
+            }
+
+            if (palette != null && (forceImmediate || Mathf.Abs(sample.NightFactor - dayNight.LastAppliedNightFactor) > 0.005f))
+            {
+                dayNight.LastAppliedNightFactor = sample.NightFactor;
+                palette.UpdateNightGlow(sample.LanternEmissionScale);
+            }
+
+            bool emitPointLights = sample.NightFactor > 0.04f && blocks != null && View != null;
+            if (emitPointLights)
+            {
+                blocks.CollectNearbySeaLanternAnchors(View.transform.position, NightGlowRadius, luminousAnchors, NightGlowLightCount);
+            }
+            else
+            {
+                luminousAnchors.Clear();
+            }
+
+            for (int i = 0; i < NightGlowLightCount; i++)
+            {
+                var pt = nightGlowLights[i];
+                if (pt == null) continue;
+                if (emitPointLights && i < luminousAnchors.Count)
+                {
+                    pt.transform.position = luminousAnchors[i];
+                    pt.intensity = sample.PointLightIntensity;
+                    if (!pt.enabled) pt.enabled = true;
+                }
+                else
+                {
+                    pt.intensity = 0f;
+                    if (pt.enabled) pt.enabled = false;
+                }
             }
         }
 
@@ -540,6 +730,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
 
         private void Update()
         {
+            dayNight.Step(Time.unscaledDeltaTime);
             blocks?.UpdateHighlight(Time.unscaledDeltaTime);
             syncClient?.Tick(Time.unscaledTime);
             if (blocks != null && blocks.FlushDirtyChunks())
@@ -750,6 +941,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
         {
             if (walker == null) return;
             RefreshTargetOutline();
+            ApplyDayNightEnvironment(forceImmediate: false);
             if (syncClient == null || !syncClient.IsConnected || awaitingInitialSnapshot) return;
             if (Time.unscaledTime < nextPoseSendAt) return;
 
@@ -920,6 +1112,31 @@ namespace Code2Create.UnitySandbox.LocalDemo
             {
                 globeIconTexture = CreateGlobeIconTexture(24);
             }
+            if (sunIconTexture == null) sunIconTexture = CreateSunIconTexture(16);
+            if (moonIconTexture == null) moonIconTexture = CreateMoonIconTexture(16);
+            if (pauseIconTexture == null) pauseIconTexture = CreatePauseIconTexture(16);
+            if (playIconTexture == null) playIconTexture = CreatePlayIconTexture(16);
+
+            timeReadoutStyle = new GUIStyle(smallTextStyle)
+            {
+                alignment = TextAnchor.MiddleLeft,
+                imagePosition = ImagePosition.ImageLeft,
+                wordWrap = false,
+                richText = false
+            };
+            timeReadoutStyle.normal.textColor = new Color(.95f, .97f, 1f);
+
+            iconButtonStyle = new GUIStyle(buttonStyle)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                padding = new RectOffset(2, 2, 2, 2)
+            };
+
+            timeSliderStyle = new GUIStyle(GUI.skin.horizontalSlider)
+            {
+                margin = new RectOffset(4, 4, 6, 4)
+            };
+            timeSliderThumbStyle = new GUIStyle(GUI.skin.horizontalSliderThumb);
 
             if (langMenuBgTexture == null)
             {
@@ -1061,6 +1278,118 @@ namespace Code2Create.UnitySandbox.LocalDemo
         private static float StrokeAlpha(float distance, float halfWidth)
         {
             return Mathf.Clamp01(1.0f - (distance - halfWidth * 0.55f) / 0.85f);
+        }
+
+        private static Texture2D CreateSunIconTexture(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.hideFlags = HideFlags.HideAndDontSave;
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            float c = (size - 1) * 0.5f;
+            float rCore = size * 0.24f;
+            Color sunCol = new Color(1.00f, 0.85f, 0.30f, 1f);
+            var pixels = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float dx = x - c;
+                float dy = y - c;
+                float r = Mathf.Sqrt(dx * dx + dy * dy);
+                float a = Mathf.Clamp01((rCore + 0.6f - r) / 0.9f);
+                for (int i = 0; i < 8; i++)
+                {
+                    float ang = i * (Mathf.PI * 0.25f);
+                    float ux = Mathf.Cos(ang);
+                    float uy = Mathf.Sin(ang);
+                    float proj = dx * ux + dy * uy;
+                    float perp = Mathf.Abs(dx * -uy + dy * ux);
+                    if (proj >= rCore + 1.1f && proj <= size * 0.45f)
+                    {
+                        a = Mathf.Max(a, Mathf.Clamp01(1.05f - perp));
+                    }
+                }
+                pixels[y * size + x] = new Color(sunCol.r, sunCol.g, sunCol.b, a);
+            }
+            tex.SetPixels(pixels);
+            tex.Apply();
+            return tex;
+        }
+
+        private static Texture2D CreateMoonIconTexture(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.hideFlags = HideFlags.HideAndDontSave;
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            float c = (size - 1) * 0.5f;
+            float rOuter = size * 0.36f;
+            float rCut = size * 0.30f;
+            Color moonCol = new Color(0.84f, 0.91f, 1.00f, 1f);
+            var pixels = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float dx = x - c;
+                float dy = y - c;
+                float dOuter = Mathf.Sqrt(dx * dx + dy * dy);
+                float dCut = Mathf.Sqrt((dx - size * 0.16f) * (dx - size * 0.16f) + (dy - size * 0.10f) * (dy - size * 0.10f));
+                float aOuter = Mathf.Clamp01((rOuter + 0.5f - dOuter) / 0.9f);
+                float aCut = Mathf.Clamp01((dCut - (rCut - 0.5f)) / 0.9f);
+                pixels[y * size + x] = new Color(moonCol.r, moonCol.g, moonCol.b, aOuter * aCut);
+            }
+            tex.SetPixels(pixels);
+            tex.Apply();
+            return tex;
+        }
+
+        private static Texture2D CreatePauseIconTexture(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.hideFlags = HideFlags.HideAndDontSave;
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Point;
+            var clear = new Color(0f, 0f, 0f, 0f);
+            var fg = new Color(0.95f, 0.98f, 1f, 1f);
+            var pixels = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                bool inY = y >= 3 && y <= size - 4;
+                bool leftBar = x >= 4 && x <= 6;
+                bool rightBar = x >= size - 7 && x <= size - 5;
+                pixels[y * size + x] = (inY && (leftBar || rightBar)) ? fg : clear;
+            }
+            tex.SetPixels(pixels);
+            tex.Apply();
+            return tex;
+        }
+
+        private static Texture2D CreatePlayIconTexture(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.hideFlags = HideFlags.HideAndDontSave;
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            float c = (size - 1) * 0.5f;
+            float left = 4f;
+            float right = size - 3.5f;
+            float halfH = size * 0.34f;
+            Color fg = new Color(0.95f, 0.98f, 1f, 1f);
+            var pixels = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float t = Mathf.Clamp01((x - left) / Mathf.Max(1f, right - left));
+                float maxDist = halfH * (1f - t);
+                float dy = Mathf.Abs(y - c);
+                float insideX = (x >= left - 0.5f && x <= right + 0.5f) ? 1f : 0f;
+                float a = insideX * Mathf.Clamp01((maxDist + 0.45f - dy) / 0.85f);
+                pixels[y * size + x] = new Color(fg.r, fg.g, fg.b, a);
+            }
+            tex.SetPixels(pixels);
+            tex.Apply();
+            return tex;
         }
 
         private static void ReleaseTexture(ref Texture2D tex)
@@ -1217,10 +1546,19 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 langMenuW,
                 langMenuH);
 
-            // 左上：常時表示の大きめ太字等幅座標行＋（展開時のみ）詳細ステータス・操作ボタン
+            // 左上：常時表示の大きめ太字等幅座標行＋（展開時のみ）詳細ステータス・操作ボタン・個人版時刻行
             float topMaxW = Mathf.Max(220f, Screen.width - langBtnW - margin * 3f);
             float topWidth = Mathf.Min(narrow ? 690f : 800f, topMaxW);
-            float topHeight = hudExpanded ? (narrow ? 66f : 74f) : (narrow ? 38f : 44f);
+            float presetMinW = narrow ? 30f : 34f;
+            float presetsTotalW = 0f;
+            for (int i = 0; i < DemoDayNight.PresetTicks.Length; i++)
+            {
+                presetsTotalW += CalcButtonWidth(DemoText.TimePresetButton(currentLang, i), presetMinW) + 4f;
+            }
+            float readoutW = narrow ? 104f : 116f;
+            float playBtnW = narrow ? 26f : 28f;
+            bool splitTimeRow = topWidth < 480f || (readoutW + playBtnW + 76f + presetsTotalW > topWidth - 16f);
+            float topHeight = hudExpanded ? (splitTimeRow ? 122f : (narrow ? 94f : 104f)) : (narrow ? 38f : 44f);
             var topRect = new Rect(margin, margin, topWidth, topHeight);
 
             // 右下：下端固定でキーバインド説明を上へ折りたたみ、5×5区画ボタンの縦幅を拡大する
@@ -1377,6 +1715,64 @@ namespace Code2Create.UnitySandbox.LocalDemo
 #endif
                 }
                 GUILayout.EndHorizontal();
+
+                GUILayout.Space(2f);
+                int displayTick = dayNight.DisplayTickInt;
+                DemoDayNight.TickToClockHm(displayTick, out int clockH, out int clockM);
+                Texture2D clockIcon = DemoDayNight.IsNightClockIcon(displayTick) ? moonIconTexture : sunIconTexture;
+                string clockText = $" {clockH:D2}:{clockM:D2} ({displayTick})";
+                float rowH = narrow ? 22f : 24f;
+
+                GUILayout.BeginHorizontal(GUILayout.Height(rowH));
+                GUILayout.Label(new GUIContent(clockText, clockIcon), timeReadoutStyle, GUILayout.Width(readoutW), GUILayout.Height(rowH));
+                if (GUILayout.Button(dayNight.IsRunning ? pauseIconTexture : playIconTexture, iconButtonStyle, GUILayout.Width(playBtnW), GUILayout.Height(rowH)))
+                {
+                    dayNight.ToggleRunning();
+                    ApplyDayNightEnvironment(forceImmediate: true);
+                }
+                bool prevChanged = GUI.changed;
+                GUI.changed = false;
+                float sliderVal = GUILayout.HorizontalSlider(
+                    displayTick,
+                    0f,
+                    23999f,
+                    timeSliderStyle,
+                    timeSliderThumbStyle,
+                    GUILayout.MinWidth(52f),
+                    GUILayout.ExpandWidth(true));
+                if (GUI.changed)
+                {
+                    SetTimeOfDay(Mathf.Round(sliderVal));
+                }
+                GUI.changed = prevChanged;
+
+                if (!splitTimeRow)
+                {
+                    for (int i = 0; i < DemoDayNight.PresetTicks.Length; i++)
+                    {
+                        string label = DemoText.TimePresetButton(currentLang, i);
+                        if (GUILayout.Button(label, buttonStyle, GUILayout.Width(CalcButtonWidth(label, presetMinW)), GUILayout.Height(rowH)))
+                        {
+                            SetTimeOfDay(DemoDayNight.PresetTicks[i]);
+                        }
+                    }
+                }
+                GUILayout.EndHorizontal();
+
+                if (splitTimeRow)
+                {
+                    GUILayout.BeginHorizontal(GUILayout.Height(rowH));
+                    for (int i = 0; i < DemoDayNight.PresetTicks.Length; i++)
+                    {
+                        string label = DemoText.TimePresetButton(currentLang, i);
+                        if (GUILayout.Button(label, buttonStyle, GUILayout.Width(CalcButtonWidth(label, presetMinW)), GUILayout.Height(rowH)))
+                        {
+                            SetTimeOfDay(DemoDayNight.PresetTicks[i]);
+                        }
+                    }
+                    GUILayout.FlexibleSpace();
+                    GUILayout.EndHorizontal();
+                }
             }
 
             GUILayout.EndArea();
@@ -1635,6 +2031,10 @@ namespace Code2Create.UnitySandbox.LocalDemo
             SandboxWsSyncChatInputLayout(0f, 0f, 0f, 0f, string.Empty, 0);
 #endif
             ReleaseTexture(ref globeIconTexture);
+            ReleaseTexture(ref sunIconTexture);
+            ReleaseTexture(ref moonIconTexture);
+            ReleaseTexture(ref pauseIconTexture);
+            ReleaseTexture(ref playIconTexture);
             ReleaseTexture(ref darkBoxBgTexture);
             ReleaseTexture(ref langMenuBgTexture);
             ReleaseTexture(ref langItemActiveBgTexture);
