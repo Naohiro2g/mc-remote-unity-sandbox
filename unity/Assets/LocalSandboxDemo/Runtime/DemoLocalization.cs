@@ -72,6 +72,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
             internal string KeysHide;
             internal string KeysShow;
             internal string[] Presets;
+            internal string[] TimePresets;
             internal string Keybind1;
             internal string Keybind2;
             internal string Keybind3;
@@ -129,6 +130,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 KeysHide = "操作▼",
                 KeysShow = "操作▲",
                 Presets = new[] { "1:列と柱", "2:壁・階段", "3:全38種", "原点(R)" },
+                TimePresets = new[] { "朝", "昼", "夕", "夜" },
                 Keybind1 = "視線: クリック後マウス制御 (Esc:解除、脱出)",
                 Keybind2 = "移動: WASD / ジャンプ:Space / 初期位置:R",
                 Keybind3 = "飛行: Space×2 (昇:Space 降:Shift)  解除:Shift×2",
@@ -183,6 +185,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 KeysHide = "そうさ▼",
                 KeysShow = "そうさ▲",
                 Presets = new[] { "1:れつと はしら", "2:かべ・かいだん", "3:ぜんぶ 38しゅ", "はじめ(R)" },
+                TimePresets = new[] { "あさ", "ひる", "ゆうがた", "よる" },
                 Keybind1 = "みる: クリック で マウス そうさ (Esc:やめる)",
                 Keybind2 = "うごく: WASD / ジャンプ:Space / もどる:R",
                 Keybind3 = "とぶ: Space×2 (うえ:Space した:Shift)  やめる:Shift×2",
@@ -237,6 +240,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 KeysHide = "Keys▼",
                 KeysShow = "Keys▲",
                 Presets = new[] { "1:Columns", "2:Wall/Stair", "3:38 Blocks", "Origin(R)" },
+                TimePresets = new[] { "Morning", "Noon", "Sunset", "Night" },
                 Keybind1 = "Look: Click view (Esc: release/exit)",
                 Keybind2 = "Move: WASD / Jump:Space / Reset:R",
                 Keybind3 = "Fly : Space×2 (Up:Space Dn:Shift) Off:Shift×2",
@@ -291,6 +295,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 KeysHide = "Tasti▼",
                 KeysShow = "Tasti▲",
                 Presets = new[] { "1:Colonne", "2:Muro/Scale", "3:38 blocchi", "Origine(R)" },
+                TimePresets = new[] { "Mattina", "Mezzogiorno", "Tramonto", "Notte" },
                 Keybind1 = "Vista: Clic sulla vista (Esc: rilascia/esci)",
                 Keybind2 = "Muovi: WASD / Salta:Space / Reset:R",
                 Keybind3 = "Volo: Space×2 (Su:Space Giù:Shift) Off:Shift×2",
@@ -345,6 +350,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 KeysHide = "Teclas▼",
                 KeysShow = "Teclas▲",
                 Presets = new[] { "1:Columnas", "2:Muro/Esc.", "3:38 bloques", "Origen(R)" },
+                TimePresets = new[] { "Mañana", "Mediodía", "Atardecer", "Noche" },
                 Keybind1 = "Vista: Clic en pantalla (Esc: soltar/salir)",
                 Keybind2 = "Mover: WASD / Saltar:Space / Reinicio:R",
                 Keybind3 = "Volar: Space×2 (Arriba:Space Abajo:Shift) Off:Shift×2",
@@ -399,6 +405,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 KeysHide = "Touches▼",
                 KeysShow = "Touches▲",
                 Presets = new[] { "1:Colonnes", "2:Mur/Esc.", "3:38 blocs", "Origine(R)" },
+                TimePresets = new[] { "Matin", "Midi", "Soir", "Nuit" },
                 Keybind1 = "Vue: Clic sur la scène (Esc: libérer/quitter)",
                 Keybind2 = "Dépl.: WASD / Saut:Space / Retour:R",
                 Keybind3 = "Vol: Space×2 (Haut:Space Bas:Shift) Off:Shift×2",
@@ -453,6 +460,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 KeysHide = "Tasten▼",
                 KeysShow = "Tasten▲",
                 Presets = new[] { "1:Säulen", "2:Wand/Treppe", "3:38 Blöcke", "Start(R)" },
+                TimePresets = new[] { "Morgen", "Mittag", "Abend", "Nacht" },
                 Keybind1 = "Blick: Klick ins Bild (Esc: lösen/beenden)",
                 Keybind2 = "Bewegen: WASD / Sprung:Space / Reset:R",
                 Keybind3 = "Flug: Space×2 (Hoch:Space Runter:Shift) Aus:Shift×2",
@@ -507,6 +515,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 KeysHide = "Toets▼",
                 KeysShow = "Toets▲",
                 Presets = new[] { "1:Zuilen", "2:Muur/Trap", "3:38 blokken", "Start(R)" },
+                TimePresets = new[] { "Ochtend", "Middag", "Avond", "Nacht" },
                 Keybind1 = "Kijken: Klik op beeld (Esc: los/sluit)",
                 Keybind2 = "Lopen: WASD / Spring:Space / Reset:R",
                 Keybind3 = "Vlieg: Space×2 (Op:Space Neer:Shift) Uit:Shift×2",
@@ -561,6 +570,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 KeysHide = "Tngnt▼",
                 KeysShow = "Tngnt▲",
                 Presets = new[] { "1:Pelare", "2:Vägg/Trappa", "3:38 block", "Start(R)" },
+                TimePresets = new[] { "Morgon", "Mitt på dagen", "Kväll", "Natt" },
                 Keybind1 = "Titta: Klicka i vyn (Esc: släpp/avsluta)",
                 Keybind2 = "Flytta: WASD / Hoppa:Space / Återställ:R",
                 Keybind3 = "Flyg: Space×2 (Upp:Space Ner:Shift) Av:Shift×2",
@@ -615,6 +625,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 KeysHide = "Teclas▼",
                 KeysShow = "Teclas▲",
                 Presets = new[] { "1:Colunas", "2:Muro/Esc.", "3:38 blocos", "Origem(R)" },
+                TimePresets = new[] { "Manhã", "Meio-dia", "Entardecer", "Noite" },
                 Keybind1 = "Olhar: Clique na tela (Esc: soltar/sair)",
                 Keybind2 = "Mover: WASD / Pular:Space / Início:R",
                 Keybind3 = "Voar: Space×2 (Sobe:Space Desce:Shift) Off:Shift×2",
@@ -669,6 +680,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 KeysHide = "操作▼",
                 KeysShow = "操作▲",
                 Presets = new[] { "1:列與柱", "2:牆・樓梯", "3:全部38種", "原點(R)" },
+                TimePresets = new[] { "早晨", "正午", "黃昏", "夜晚" },
                 Keybind1 = "視角: 點擊後滑鼠控制 (Esc: 解除/離開)",
                 Keybind2 = "移動: WASD / 跳躍:Space / 重設:R",
                 Keybind3 = "飛行: Space×2 (上:Space 下:Shift)  解除:Shift×2",
@@ -723,6 +735,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 KeysHide = "操作▼",
                 KeysShow = "操作▲",
                 Presets = new[] { "1:列与柱", "2:墙・楼梯", "3:全部38种", "原点(R)" },
+                TimePresets = new[] { "早晨", "正午", "黄昏", "夜晚" },
                 Keybind1 = "视角: 点击后鼠标控制 (Esc: 解除/退出)",
                 Keybind2 = "移动: WASD / 跳跃:Space / 重置:R",
                 Keybind3 = "飞行: Space×2 (上:Space 下:Shift)  解除:Shift×2",
@@ -914,6 +927,13 @@ namespace Code2Create.UnitySandbox.LocalDemo
             return presets[presets.Length - 1];
         }
 
+        internal static string TimePresetButton(DemoLanguage lang, int index)
+        {
+            var presets = Get(lang).TimePresets;
+            if (index >= 0 && index < presets.Length) return presets[index];
+            return presets[presets.Length - 1];
+        }
+
         internal static string KeybindLine1(DemoLanguage lang) => Get(lang).Keybind1;
         internal static string KeybindLine2(DemoLanguage lang) => Get(lang).Keybind2;
         internal static string KeybindLine3(DemoLanguage lang) => Get(lang).Keybind3;
@@ -990,6 +1010,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 yield return KeybindToggleButton(lang, true);
                 yield return KeybindToggleButton(lang, false);
                 for (int i = 0; i < 4; i++) yield return PresetButton(lang, i);
+                for (int i = 0; i < 4; i++) yield return TimePresetButton(lang, i);
                 yield return KeybindLine1(lang);
                 yield return KeybindLine2(lang);
                 yield return KeybindLine3(lang);

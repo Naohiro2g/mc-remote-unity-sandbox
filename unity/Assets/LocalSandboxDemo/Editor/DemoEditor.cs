@@ -41,6 +41,8 @@ namespace Code2Create.UnitySandbox.LocalDemo
             CheckPipeline();
             EnsureAlwaysIncludedShader("Standard");
             EnsureAlwaysIncludedShader("Sprites/Default");
+            EnsureAlwaysIncludedShader("LocalSandbox/EmissiveStandard");
+            EnsureLinearFogShaderStripping();
 
             if (!File.Exists(MainScenePath))
             {
@@ -255,8 +257,9 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 ValidateWorldBoundsWallAndVoidRespawn(demo, physics);
                 ValidateRightHandedOrientationAndNorthCamera(demo);
                 ValidateIncremental20kBlockCoalescing(demo, physics);
+                ValidateDayNightAndLighting(demo);
 
-                Debug.Log("LOCAL_SANDBOX_VALIDATION_PASS: right-handed north view, negative/relative coordinates, 5x5 plots, 800x800 XZ wall & Y=-100 respawn, playerPose JSON, 38-material palette, 20k coalescing, warp, highlight, dug terrain, six hit faces, ground, replace/remove, 16m HUD target, scene reset");
+                Debug.Log("LOCAL_SANDBOX_VALIDATION_PASS: right-handed north view, negative/relative coordinates, 5x5 plots, 800x800 XZ wall & Y=-100 respawn, playerPose JSON, 38-material palette, 20k coalescing, warp, highlight, dug terrain, six hit faces, ground, replace/remove, 16m HUD target, day/night/shadow/fog/sea_lantern glow, scene reset");
             }
             finally
             {
@@ -515,6 +518,137 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 if (target != null) { target.Release(); UnityEngine.Object.DestroyImmediate(target); }
                 EditorSceneManager.ClosePreviewScene(scene);
             }
+        }
+
+        private static void EnsureLinearFogShaderStripping()
+        {
+            var settings = GraphicsSettings.GetGraphicsSettings();
+            if (settings == null) return;
+            var so = new SerializedObject(settings);
+            var stripping = so.FindProperty("m_FogStripping");
+            var keepLinear = so.FindProperty("m_FogKeepLinear");
+            var keepExp = so.FindProperty("m_FogKeepExp");
+            var keepExp2 = so.FindProperty("m_FogKeepExp2");
+            bool changed = false;
+            if (stripping != null && stripping.intValue != 1) { stripping.intValue = 1; changed = true; }
+            if (keepLinear != null && keepLinear.intValue != 1) { keepLinear.intValue = 1; changed = true; }
+            if (keepExp != null && keepExp.intValue != 0) { keepExp.intValue = 0; changed = true; }
+            if (keepExp2 != null && keepExp2.intValue != 0) { keepExp2.intValue = 0; changed = true; }
+            if (changed)
+            {
+                so.ApplyModifiedPropertiesWithoutUndo();
+                AssetDatabase.SaveAssets();
+            }
+        }
+
+        private static void ValidateDayNightAndLighting(LocalSandboxDemo demo)
+        {
+            // Clock mapping and wrap
+            DemoDayNight.TickToClockHm(0f, out int h0, out int m0);
+            Require(h0 == 6 && m0 == 0, $"tick 0 clock expected 06:00, got {h0:D2}:{m0:D2}");
+            DemoDayNight.TickToClockHm(1000f, out int h1, out int m1);
+            Require(h1 == 7 && m1 == 0, $"tick 1000 clock expected 07:00, got {h1:D2}:{m1:D2}");
+            DemoDayNight.TickToClockHm(6000f, out int h6, out int m6);
+            Require(h6 == 12 && m6 == 0, $"tick 6000 clock expected 12:00, got {h6:D2}:{m6:D2}");
+            DemoDayNight.TickToClockHm(12000f, out int h12, out int m12);
+            Require(h12 == 18 && m12 == 0, $"tick 12000 clock expected 18:00, got {h12:D2}:{m12:D2}");
+            DemoDayNight.TickToClockHm(18000f, out int h18, out int m18);
+            Require(h18 == 0 && m18 == 0, $"tick 18000 clock expected 00:00, got {h18:D2}:{m18:D2}");
+            Require(Mathf.Abs(DemoDayNight.WrapTick(-1000f) - 23000f) < 0.01f, "negative tick wrap");
+            Require(Mathf.Abs(DemoDayNight.WrapTick(25000f) - 1000f) < 0.01f, "overflow tick wrap");
+
+            // 55 deg southern culmination for sun at noon and moon at midnight
+            float elevRad = DemoDayNight.CulminationAltitudeDeg * Mathf.Deg2Rad;
+            var noonSample = DemoDayNight.SampleSky(DemoDayNight.TickNoon);
+            Require(Mathf.Abs(noonSample.McSunDir.y - Mathf.Sin(elevRad)) < 0.001f &&
+                    Mathf.Abs(noonSample.McSunDir.z - Mathf.Cos(elevRad)) < 0.001f,
+                    "noon sun 55 deg southern culmination");
+            var nightSample = DemoDayNight.SampleSky(DemoDayNight.TickNight);
+            Require(Mathf.Abs(nightSample.McMoonDir.y - Mathf.Sin(elevRad)) < 0.001f &&
+                    Mathf.Abs(nightSample.McMoonDir.z - Mathf.Cos(elevRad)) < 0.001f,
+                    "midnight moon 55 deg southern culmination");
+
+            // 20-tick shadow quantization while running
+            var qState = new DemoDayNightState { Tick = 1019.5f, IsRunning = true, ForceShadowSync = false };
+            Require(Mathf.Abs(qState.QuantizeShadowTick() - 1000f) < 0.01f, "shadow tick quantizes down to 20-tick step");
+            qState.Tick = 1020.0f;
+            Require(Mathf.Abs(qState.QuantizeShadowTick() - 1020f) < 0.01f, "shadow tick advances at 20-tick boundary");
+
+            // Shadow distance, pixel lights, linear fog, and shadow casting exclusions
+            Require(QualitySettings.shadowDistance >= 200f, $"shadowDistance expected >= 200, got {QualitySettings.shadowDistance}");
+            Require(QualitySettings.pixelLightCount >= 6, $"pixelLightCount expected >= 6, got {QualitySettings.pixelLightCount}");
+            Require(RenderSettings.fog && RenderSettings.fogMode == FogMode.Linear, "linear fog enabled");
+
+            var generatedRoot = demo.transform.Find("Local demo (generated)");
+            Require(generatedRoot != null, "generated root exists for shadow check");
+            var plotLabel0 = generatedRoot.Find("PlotLabel_0");
+            Require(plotLabel0 != null && plotLabel0.GetComponent<Renderer>().shadowCastingMode == ShadowCastingMode.Off,
+                "PlotLabel_0 shadow casting off");
+            foreach (var r in demo.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r.gameObject.name == "Grass top")
+                {
+                    Require(r.shadowCastingMode == ShadowCastingMode.Off, "Grass top shadow casting off");
+                    break;
+                }
+            }
+
+            // Vanilla alignment: unstable TNT emits NO light and NO _EMISSION; only sea_lantern glows at night
+            Material unstableTntMat = null;
+            Material lanternMat = null;
+            demo.Blocks.Clear();
+            var tntCell = new Vector3Int(100, 64, 108);
+            demo.Blocks.ApplyBox(tntCell, tntCell, "minecraft:tnt", unstable: true, trackPlacement: false, countAsModified: true);
+            foreach (var r in demo.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r.gameObject.name == "minecraft:tnt") unstableTntMat = r.sharedMaterial;
+            }
+            Require(unstableTntMat != null && !unstableTntMat.IsKeywordEnabled("_EMISSION"), "unstable TNT has no _EMISSION keyword");
+
+            demo.SetTimeOfDay(DemoDayNight.TickNight, isRunning: false);
+            int activeWithOnlyTnt = 0;
+            foreach (var pt in demo.NightGlowLights)
+            {
+                if (pt != null && pt.enabled && pt.intensity > 0f) activeWithOnlyTnt++;
+            }
+            Require(activeWithOnlyTnt == 0, $"unstable TNT must activate 0 PointLights at night, got {activeWithOnlyTnt}");
+
+            var lanternCell = new Vector3Int(102, 64, 108);
+            demo.Blocks.ApplyBox(lanternCell, lanternCell, "minecraft:sea_lantern", trackPlacement: false, countAsModified: true);
+            foreach (var r in demo.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r.gameObject.name == "minecraft:sea_lantern") lanternMat = r.sharedMaterial;
+            }
+            Require(lanternMat != null && lanternMat.IsKeywordEnabled("_EMISSION"), "sea_lantern has _EMISSION enabled");
+
+            demo.SetTimeOfDay(DemoDayNight.TickNoon, isRunning: false);
+            float noonEm = lanternMat.GetColor("_EmissionColor").maxColorComponent;
+            int activeAtNoon = 0;
+            foreach (var pt in demo.NightGlowLights)
+            {
+                if (pt != null && pt.enabled && pt.intensity > 0f) activeAtNoon++;
+            }
+            Require(activeAtNoon == 0, $"sea_lantern must activate 0 PointLights at noon, got {activeAtNoon}");
+
+            demo.SetTimeOfDay(DemoDayNight.TickNight, isRunning: false);
+            float nightEm = lanternMat.GetColor("_EmissionColor").maxColorComponent;
+            Require(nightEm > noonEm * 3f, $"sea_lantern night emission ({nightEm}) must exceed noon ({noonEm}) * 3");
+            int activeWithLantern = 0;
+            foreach (var pt in demo.NightGlowLights)
+            {
+                if (pt != null && pt.enabled && pt.intensity > 0f) activeWithLantern++;
+            }
+            Require(activeWithLantern == 1, $"expected 1 active PointLight for nearby sea_lantern, got {activeWithLantern}");
+
+            // Localization non-empty check across all 12 locales
+            foreach (string s in DemoText.EnumerateAllStringsForValidation())
+            {
+                Require(!string.IsNullOrEmpty(s), "localized string must not be empty");
+            }
+
+            // Restore defaults
+            demo.Populate(false);
+            demo.SetTimeOfDay(DemoDayNight.DefaultStartTick, isRunning: true);
         }
 
         private static void EnsureAlwaysIncludedShader(string shaderName)

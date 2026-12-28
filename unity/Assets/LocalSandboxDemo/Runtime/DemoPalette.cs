@@ -31,11 +31,14 @@ namespace Code2Create.UnitySandbox.LocalDemo
         internal Material Guide { get; }
         internal Material GuideDotted { get; }
         internal Material Highlight { get; }
+        internal Material SunDisc { get; }
+        internal Material MoonDisc { get; }
 
         internal DemoPalette()
         {
             var shader = Shader.Find("Standard");
             if (shader == null) throw new System.InvalidOperationException("Standard shaderが必要です。Built-in Render Pipelineで開いてください。");
+            var emissiveShader = Shader.Find("LocalSandbox/EmissiveStandard") ?? shader;
 
             var border = BorderTexture();
             var clearGlassTex = CreateGlassFrameTexture(interiorAlpha: 0.28f, borderAlpha: 0.78f);
@@ -47,7 +50,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
             // 基本10ブロック（air除く9種 + Unknown）を構築・登録（草側面・土の低光沢維持）
             var gold = CreateStandardMaterial(shader, "Demo Gold", new Color(1f, .72f, .17f), border, metallic: .55f, glossiness: .45f);
             var iron = CreateStandardMaterial(shader, "Demo Iron", new Color(.78f, .83f, .88f), border, metallic: .55f, glossiness: .45f);
-            var lantern = CreateStandardMaterial(shader, "Demo Lantern", new Color(.74f, .89f, .85f), border, metallic: .05f, glossiness: .22f, emissionScale: .10f);
+            var lantern = CreateStandardMaterial(emissiveShader, "Demo Lantern", new Color(.74f, .89f, .85f), border, metallic: .05f, glossiness: .22f, emissionScale: .12f);
             var glass = CreateStandardMaterial(shader, "Demo Glass", new Color(.62f, .88f, 1f), clearGlassTex, metallic: .05f, glossiness: .86f, transparent: true);
             var diamond = CreateStandardMaterial(shader, "Demo Diamond", new Color(.08f, .58f, .98f), border, metallic: .05f, glossiness: .22f);
             var grass = CreateStandardMaterial(shader, "Demo Grass", new Color(.42f, .27f, .13f), null, metallic: 0f, glossiness: .03f);
@@ -87,9 +90,8 @@ namespace Code2Create.UnitySandbox.LocalDemo
             SnowyGrassTop.SetFloat("_Metallic", 0f);
             SnowyGrassTop.SetFloat("_Glossiness", 0.08f);
 
-            UnstableTnt = CreateStandardMaterial(shader, "Demo unstable tnt", new Color(1f, .88f, .82f), tntTex, metallic: .05f, glossiness: .22f);
-            UnstableTnt.EnableKeyword("_EMISSION");
-            UnstableTnt.SetColor("_EmissionColor", new Color(.35f, .06f, .02f));
+            // 本家 Minecraft では tnt[unstable=true] も光量 0・外観同一（通常 TNT と揃える）。
+            UnstableTnt = CreateStandardMaterial(shader, "Demo unstable tnt", Color.white, tntTex, metallic: .05f, glossiness: .22f);
 
             // 16色ウールパレット
             RegisterWoolSeries(shader, woolTex);
@@ -162,6 +164,29 @@ namespace Code2Create.UnitySandbox.LocalDemo
             Highlight = CreateStandardMaterial(shader, "Demo highlight", new Color(1f, 0.28f, 0.72f, 0.44f), null, metallic: 0f, glossiness: .22f, transparent: true);
             Highlight.EnableKeyword("_EMISSION");
             Highlight.SetColor("_EmissionColor", new Color(1f, 0.22f, 0.68f) * 0.65f);
+
+            var spriteShader = Shader.Find("Sprites/Default");
+            SunDisc = Own(new Material(spriteShader)
+            {
+                name = "Demo sun disc",
+                color = Color.white,
+                mainTexture = SunDiscTexture()
+            });
+            MoonDisc = Own(new Material(spriteShader)
+            {
+                name = "Demo moon disc",
+                color = Color.white,
+                mainTexture = MoonDiscTexture()
+            });
+        }
+
+        internal void UpdateNightGlow(float lanternEmissionScale)
+        {
+            var lantern = materials[(int)DemoMaterial.Lantern];
+            if (lantern == null) return;
+            lantern.EnableKeyword("_EMISSION");
+            lantern.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+            lantern.SetColor("_EmissionColor", new Color(0.74f, 0.94f, 0.90f) * lanternEmissionScale);
         }
 
         internal Material this[DemoMaterial kind] => materials[(int)kind];
@@ -240,6 +265,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
             if (emissionScale > 0f)
             {
                 m.EnableKeyword("_EMISSION");
+                m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
                 if (mainTexture != null)
                 {
                     m.SetTexture("_EmissionMap", mainTexture);
@@ -532,6 +558,61 @@ namespace Code2Create.UnitySandbox.LocalDemo
             for (int x = 0; x < 32; x++)
             {
                 pixels[y * 32 + x] = x < 16 ? Color.white : transparent;
+            }
+            texture.SetPixels(pixels);
+            texture.Apply();
+            return texture;
+        }
+
+        private Texture2D SunDiscTexture()
+        {
+            var texture = Own(new Texture2D(32, 32, TextureFormat.RGBA32, false)
+            {
+                name = "Generated sun disc",
+                filterMode = FilterMode.Point,
+                wrapMode = TextureWrapMode.Clamp
+            });
+            Color core = FromHex(0xFF, 0xF7, 0xC2);
+            Color rim = FromHex(0xFF, 0xE0, 0x7D);
+            var pixels = new Color[32 * 32];
+            for (int y = 0; y < 32; y++)
+            for (int x = 0; x < 32; x++)
+            {
+                bool isRim = x < 4 || y < 4 || x > 27 || y > 27;
+                pixels[y * 32 + x] = isRim ? rim : core;
+            }
+            texture.SetPixels(pixels);
+            texture.Apply();
+            return texture;
+        }
+
+        private Texture2D MoonDiscTexture()
+        {
+            var texture = Own(new Texture2D(32, 32, TextureFormat.RGBA32, false)
+            {
+                name = "Generated moon disc",
+                filterMode = FilterMode.Point,
+                wrapMode = TextureWrapMode.Clamp
+            });
+            Color baseCol = FromHex(0xDC, 0xE8, 0xFF);
+            Color dark = FromHex(0xB8, 0xCB, 0xEF);
+            Color light = FromHex(0xED, 0xF3, 0xFF);
+            var pixels = new Color[32 * 32];
+            for (int y = 0; y < 32; y++)
+            for (int x = 0; x < 32; x++)
+            {
+                int px = x / 4;
+                int py = y / 4;
+                Color c = baseCol;
+                if ((px == 2 && py == 5) || (px == 5 && py == 3) || (px == 4 && py == 2) || (px == 1 && py == 2))
+                {
+                    c = dark;
+                }
+                else if ((px == 3 && py == 6) || (px == 6 && py == 5) || (px == 2 && py == 4))
+                {
+                    c = light;
+                }
+                pixels[y * 32 + x] = c;
             }
             texture.SetPixels(pixels);
             texture.Apply();

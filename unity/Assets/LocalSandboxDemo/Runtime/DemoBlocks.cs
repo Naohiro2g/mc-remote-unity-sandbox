@@ -17,6 +17,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
         private readonly HashSet<Vector3Int> dirtyChunks = new HashSet<Vector3Int>();
         private readonly bool[] coalesceVisited = new bool[ChunkCellCount];
         private readonly HashSet<Vector3Int> revealedEggCenters = new HashSet<Vector3Int>();
+        private readonly List<(float distSq, Vector3 unityPos)> luminousCandidates = new List<(float distSq, Vector3 unityPos)>();
 
         private const float HighlightDurationSeconds = 0.5f;
 
@@ -326,6 +327,67 @@ namespace Code2Create.UnitySandbox.LocalDemo
             }
         }
 
+        internal void CollectNearbySeaLanternAnchors(
+            Vector3 unityEyePos,
+            float radius,
+            List<Vector3> outUnityPositions,
+            int maxCount)
+        {
+            outUnityPositions.Clear();
+            if (maxCount <= 0 || radius <= 0f) return;
+
+            Vector3 mcEye = DemoCoordinates.UnityToMcPos(unityEyePos);
+            float radiusSq = radius * radius;
+            luminousCandidates.Clear();
+
+            for (int i = 0; i < terrainBoxes.Count; i++)
+            {
+                ConsiderSeaLanternBox(terrainBoxes[i], mcEye, radiusSq);
+            }
+
+            int rCeil = Mathf.CeilToInt(radius);
+            int minCx = FloorDiv(Mathf.FloorToInt(mcEye.x) - rCeil, ChunkSize);
+            int maxCx = FloorDiv(Mathf.FloorToInt(mcEye.x) + rCeil, ChunkSize);
+            int minCy = FloorDiv(Mathf.FloorToInt(mcEye.y) - rCeil, ChunkSize);
+            int maxCy = FloorDiv(Mathf.FloorToInt(mcEye.y) + rCeil, ChunkSize);
+            int minCz = FloorDiv(Mathf.FloorToInt(mcEye.z) - rCeil, ChunkSize);
+            int maxCz = FloorDiv(Mathf.FloorToInt(mcEye.z) + rCeil, ChunkSize);
+
+            for (int cx = minCx; cx <= maxCx; cx++)
+            for (int cy = minCy; cy <= maxCy; cy++)
+            for (int cz = minCz; cz <= maxCz; cz++)
+            {
+                var key = new Vector3Int(cx, cy, cz);
+                if (!chunkVisuals.TryGetValue(key, out var list)) continue;
+                for (int i = 0; i < list.Count; i++)
+                {
+                    ConsiderSeaLanternBox(list[i], mcEye, radiusSq);
+                }
+            }
+
+            if (luminousCandidates.Count == 0) return;
+            luminousCandidates.Sort((a, b) => a.distSq.CompareTo(b.distSq));
+            int count = Mathf.Min(maxCount, luminousCandidates.Count);
+            for (int i = 0; i < count; i++)
+            {
+                outUnityPositions.Add(luminousCandidates[i].unityPos);
+            }
+        }
+
+        private void ConsiderSeaLanternBox(BoxEntry box, Vector3 mcEye, float radiusSq)
+        {
+            if (!string.Equals(box.BlockId, "minecraft:sea_lantern", StringComparison.Ordinal)) return;
+            Vector3 nearestMc = new Vector3(
+                Mathf.Clamp(mcEye.x, box.Min.x + 0.5f, box.Max.x + 0.5f),
+                Mathf.Clamp(mcEye.y, box.Min.y + 0.5f, box.Max.y + 0.5f),
+                Mathf.Clamp(mcEye.z, box.Min.z + 0.5f, box.Max.z + 0.5f));
+            float distSq = (nearestMc - mcEye).sqrMagnitude;
+            if (distSq <= radiusSq)
+            {
+                luminousCandidates.Add((distSq, DemoCoordinates.McToUnityPos(nearestMc)));
+            }
+        }
+
         private void ShowHighlight(Vector3Int min, Vector3Int max)
         {
             if (highlightCube == null)
@@ -335,7 +397,13 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 highlightCube.transform.SetParent(parent, false);
                 var col = highlightCube.GetComponent<Collider>();
                 if (col != null) col.enabled = false;
-                highlightCube.GetComponent<Renderer>().sharedMaterial = palette.Highlight;
+                var r = highlightCube.GetComponent<Renderer>();
+                if (r != null)
+                {
+                    r.sharedMaterial = palette.Highlight;
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    r.receiveShadows = false;
+                }
             }
 
             DemoCoordinates.BoxCenterAndSize(min, max, out Vector3 center, out Vector3 rawSize);
@@ -580,6 +648,11 @@ namespace Code2Create.UnitySandbox.LocalDemo
                     0.02f / size.y,
                     topD / size.z);
                 top.transform.localPosition = new Vector3(0f, 0.5f, 0f);
+                var topRenderer = top.GetComponent<Renderer>();
+                if (topRenderer != null)
+                {
+                    topRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                }
                 var col = top.GetComponent<Collider>();
                 if (col != null) col.enabled = false;
             }
