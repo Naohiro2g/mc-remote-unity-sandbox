@@ -105,18 +105,52 @@ namespace Code2Create.UnitySandbox.LocalDemo
             string indexPath = Path.Combine(outputDir, "index.html");
             if (!File.Exists(indexPath)) return;
             string html = File.ReadAllText(indexPath);
+            bool modified = false;
+
+            if (!html.Contains("<meta name=\"viewport\""))
+            {
+                html = html.Replace(
+                    "</head>",
+                    "    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, viewport-fit=cover\">\n  </head>");
+                modified = true;
+            }
+
             const string marker = "<!-- unity-sandbox-responsive -->";
-            if (html.Contains(marker)) return;
-            const string responsiveCss =
-                "    " + marker + "\n" +
-                "    <style>\n" +
-                "      html, body { width: 100%; height: 100%; margin: 0; padding: 0; overflow: hidden; background: #1e242b; }\n" +
-                "      #unity-container.unity-desktop { position: fixed; inset: 0; width: 100%; height: 100%; left: 0; top: 0; transform: none; }\n" +
-                "      #unity-fullscreen-container, #unity-canvas { width: 100% !important; height: 100% !important; display: block; }\n" +
-                "      #unity-footer { display: none; }\n" +
-                "    </style>\n";
-            html = html.Replace("</head>", responsiveCss + "  </head>");
-            File.WriteAllText(indexPath, html);
+            if (!html.Contains(marker))
+            {
+                const string responsiveCss =
+                    "    " + marker + "\n" +
+                    "    <style>\n" +
+                    "      html, body { width: 100%; height: 100%; margin: 0; padding: 0; overflow: hidden; overscroll-behavior: none; background: #1e242b; }\n" +
+                    "      #unity-container, #unity-container.unity-desktop, #unity-container.unity-mobile { position: fixed; inset: 0; width: 100% !important; height: 100% !important; left: 0; top: 0; transform: none; }\n" +
+                    "      #unity-fullscreen-container, #unity-canvas { width: 100% !important; height: 100% !important; display: block; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; outline: none; }\n" +
+                    "      #unity-footer { display: none; }\n" +
+                    "    </style>\n";
+                html = html.Replace("</head>", responsiveCss + "  </head>");
+                modified = true;
+            }
+
+            const string dprMarker = "config.devicePixelRatio = 1;";
+            const string uncommentedDprLine = "// config.devicePixelRatio = 1;";
+            if (html.Contains(uncommentedDprLine))
+            {
+                html = html.Replace(uncommentedDprLine, "// devicePixelRatio enforced unconditionally below");
+                modified = true;
+            }
+            if (!html.Contains(dprMarker))
+            {
+                const string createNeedle = "createUnityInstance(canvas, config,";
+                if (html.Contains(createNeedle))
+                {
+                    html = html.Replace(createNeedle, "config.devicePixelRatio = 1;\n        " + createNeedle);
+                    modified = true;
+                }
+            }
+
+            if (modified)
+            {
+                File.WriteAllText(indexPath, html);
+            }
         }
 
         private static void ApplyWebGlFavicons(string outputDir)
@@ -287,8 +321,9 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 ValidateRightHandedOrientationAndNorthCamera(demo);
                 ValidateIncremental20kBlockCoalescing(demo, physics);
                 ValidateDayNightAndLighting(demo);
+                ValidateTouchControls(demo);
 
-                Debug.Log("LOCAL_SANDBOX_VALIDATION_PASS: right-handed north view, negative/relative coordinates, 5x5 plots, 800x800 XZ wall & Y=-100 respawn, playerPose JSON, 38-material palette, 20k coalescing, warp, highlight, dug terrain, six hit faces, ground, replace/remove, 16m HUD target, day/night/shadow/fog/sea_lantern glow, scene reset");
+                Debug.Log("LOCAL_SANDBOX_VALIDATION_PASS: right-handed north view, negative/relative coordinates, 5x5 plots, 800x800 XZ wall & Y=-100 respawn, playerPose JSON, 38-material palette, 20k coalescing, warp, highlight, dug terrain, six hit faces, ground, replace/remove, 16m HUD target, day/night/shadow/fog/sea_lantern glow, switchable touch controls, scene reset");
             }
             finally
             {
@@ -678,6 +713,87 @@ namespace Code2Create.UnitySandbox.LocalDemo
             // Restore defaults
             demo.Populate(false);
             demo.SetTimeOfDay(DemoDayNight.DefaultStartTick, isRunning: true);
+        }
+
+        private static void ValidateTouchControls(LocalSandboxDemo demo)
+        {
+            Require(!demo.TouchControlsEnabled && demo.ShowBottomPanels && !demo.ShowVirtualTouchPads, "initial touch state off with panels visible");
+
+            demo.SetTouchControlsEnabled(true);
+            Require(demo.TouchControlsEnabled && !demo.HudExpanded && !demo.ShowBottomPanels && demo.ShowVirtualTouchPads, "touch on auto-collapses panels and shows pads");
+
+            var viewports = new[]
+            {
+                (w: 1280f, h: 720f),
+                (w: 1024f, h: 768f),
+                (w: 768f, h: 1024f),
+                (w: 390f, h: 844f)
+            };
+            foreach (var vp in viewports)
+            {
+                demo.ComputeTouchControlRects(
+                    vp.w, vp.h, 74f,
+                    out Rect dpadOuter, out _, out _, out _, out _, out _,
+                    out Rect jumpBtn, out Rect flyBtn, out Rect descendBtn, out Rect actionsHit);
+                Require(jumpBtn.width >= 50f && jumpBtn.height >= 50f, $"jump touch target >= 50px at {vp.w}x{vp.h}");
+                Require(descendBtn.width >= 50f && descendBtn.height >= 50f, $"descend touch target >= 50px at {vp.w}x{vp.h}");
+                Require(flyBtn.height >= 44f, $"fly touch target >= 44px at {vp.w}x{vp.h}");
+                Require(!dpadOuter.Overlaps(actionsHit), $"dpad and action pads must not overlap at {vp.w}x{vp.h}");
+                Require(dpadOuter.xMin >= 18f && dpadOuter.yMax <= vp.h - 20f, $"dpad within thumb-safe bounds at {vp.w}x{vp.h}");
+                Require(actionsHit.xMax <= vp.w - 14f && actionsHit.yMax <= vp.h - 16f, $"actions within thumb-safe bounds at {vp.w}x{vp.h}");
+                if (vp.w >= 768f)
+                {
+                    Require(dpadOuter.xMin >= 40f && actionsHit.xMax <= vp.w - 36f, $"tablet thumb inset applied at {vp.w}x{vp.h}");
+                }
+            }
+
+            var walker = demo.GetComponentInChildren<LocalSandboxWalker>();
+            Require(walker != null, "walker exists for touch validation");
+            walker.ResetPose();
+            Physics.SyncTransforms();
+
+            walker.GetMinecraftPose(out Vector3 startPos, out float startYaw, out float startPitch);
+            Require(Mathf.Abs(Mathf.DeltaAngle(startYaw, -180f)) < 0.01f && Mathf.Abs(startPitch - 8f) < 0.01f, "touch test start pose");
+
+            // Forward virtual movement advances North (-mcZ)
+            walker.SetVirtualInput(0f, 1f, false, false, false);
+            walker.StepWithInput(0.25f, 0f, 0f, false, false, false, false);
+            walker.GetMinecraftPose(out Vector3 movedPos, out _, out _);
+            Require(movedPos.z < startPos.z - 0.5f, $"virtual forward moves north ({startPos.z} -> {movedPos.z})");
+
+            // Grounded virtual jump initiates upward motion
+            walker.ClearVirtualInput();
+            walker.StepWithInput(0.05f, 0f, 0f, false, false, false, false);
+            walker.GetMinecraftPose(out Vector3 groundedPos, out _, out _);
+            walker.SetVirtualInput(0f, 0f, false, true, false);
+            walker.StepWithInput(0.10f, 0f, 0f, false, false, false, false);
+            walker.GetMinecraftPose(out Vector3 jumpedPos, out _, out _);
+            Require(jumpedPos.y > groundedPos.y + 0.1f, $"virtual jump lifts player ({groundedPos.y} -> {jumpedPos.y})");
+
+            // Flight toggle + ascend / descend
+            walker.ClearVirtualInput();
+            walker.ToggleFlying();
+            Require(walker.IsFlying, "touch toggle enables flying");
+            walker.GetMinecraftPose(out Vector3 flyStart, out _, out _);
+            walker.SetVirtualInput(0f, 0f, true, false, false);
+            walker.StepWithInput(0.25f, 0f, 0f, false, false, false, false);
+            walker.GetMinecraftPose(out Vector3 ascendedPos, out _, out _);
+            Require(ascendedPos.y > flyStart.y + 0.5f, $"virtual ascend raises Y ({flyStart.y} -> {ascendedPos.y})");
+
+            walker.SetVirtualInput(0f, 0f, false, false, true);
+            walker.StepWithInput(0.25f, 0f, 0f, false, false, false, false);
+            walker.GetMinecraftPose(out Vector3 descendedPos, out _, out _);
+            Require(descendedPos.y < ascendedPos.y - 0.5f, $"virtual descend lowers Y ({ascendedPos.y} -> {descendedPos.y})");
+
+            // Look drag delta updates yaw and pitch cleanly
+            walker.ApplyLookDeltaDegrees(45f, 10f);
+            walker.GetMinecraftPose(out _, out float lookedYaw, out float lookedPitch);
+            Require(Mathf.Abs(Mathf.DeltaAngle(lookedYaw, -135f)) < 0.05f, $"touch look yaw expected -135, got {lookedYaw}");
+            Require(Mathf.Abs(lookedPitch - 18f) < 0.05f, $"touch look pitch expected 18, got {lookedPitch}");
+
+            demo.SetTouchControlsEnabled(false);
+            walker.ResetPose();
+            Require(!demo.TouchControlsEnabled && demo.HudExpanded && demo.ShowBottomPanels && !demo.ShowVirtualTouchPads, "touch off restores desktop panels");
         }
 
         private static void EnsureAlwaysIncludedShader(string shaderName)

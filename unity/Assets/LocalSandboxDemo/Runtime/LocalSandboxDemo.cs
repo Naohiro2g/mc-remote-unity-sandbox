@@ -39,6 +39,10 @@ namespace Code2Create.UnitySandbox.LocalDemo
 
         private const float DoubleTapThreshold = 0.35f;
         private const float CoordShadowOffsetPx = 0.8f;
+        private const float TouchLookSensitivityDegPerPx = 0.24f;
+        private const float PostTouchMouseSuppressSec = 0.18f;
+        private const int NoPointerId = int.MinValue;
+        private const int MousePointerId = -1;
         internal const float MaxTargetDistance = 16f;
         private const int NightGlowLightCount = 6;
         private const float NightGlowRadius = 28f;
@@ -78,12 +82,25 @@ namespace Code2Create.UnitySandbox.LocalDemo
         private GUIStyle iconButtonStyle;
         private GUIStyle timeSliderStyle;
         private GUIStyle timeSliderThumbStyle;
+        private GUIStyle activeToggleButtonStyle;
+        private GUIStyle touchPadIdleStyle;
+        private GUIStyle touchPadActiveStyle;
+        private GUIStyle touchPadMutedStyle;
+        private GUIStyle touchPadCenterStyle;
+        private GUIStyle touchFlyIdleStyle;
+        private GUIStyle touchFlyActiveStyle;
         private Texture2D darkBoxBgTexture;
         private Texture2D langMenuBgTexture;
         private Texture2D langItemActiveBgTexture;
         private Texture2D langItemHoverBgTexture;
+        private Texture2D activeToggleBgTexture;
+        private Texture2D touchPadIdleBgTexture;
+        private Texture2D touchPadActiveBgTexture;
+        private Texture2D touchPadMutedBgTexture;
+        private Texture2D touchPadCenterBgTexture;
         private bool langMenuOpen;
         private bool lastCompactStyle;
+        private bool lastCompactTouchStyle;
 
         private DemoLanguage currentLang = DemoLanguage.Ja;
         private readonly TextMesh[] plotLabelMains = new TextMesh[DemoCoordinates.PlotCount];
@@ -93,6 +110,19 @@ namespace Code2Create.UnitySandbox.LocalDemo
         private bool hudExpanded = true;
         private bool hudTargetMode;
         private bool keybindsExpanded = true;
+        private bool touchControlsEnabled;
+        private int dpadPointerId = NoPointerId;
+        private int jumpPointerId = NoPointerId;
+        private int descendPointerId = NoPointerId;
+        private int lookPointerId = NoPointerId;
+        private Vector2 lookLastGuiPos;
+        private float virtualRight;
+        private float virtualForward;
+        private bool virtualJumpHeld;
+        private bool virtualDescendHeld;
+        private float lastTouchSeenAt = -10f;
+        private float cachedTouchFlyBtnWidth = 74f;
+        private readonly List<int> activeTouchIds = new List<int>(8);
         private float lastQDownTime = -10f;
 #if UNITY_WEBGL && !UNITY_EDITOR
         private bool lastWebGlCaptureKeyboard = true;
@@ -141,6 +171,10 @@ namespace Code2Create.UnitySandbox.LocalDemo
         internal bool HasRegisteredBlockMaterial(string blockId) => palette != null && palette.HasBlockMaterial(blockId);
         internal bool IsTargetOutlineActive => targetOutlineRoot != null && targetOutlineRoot.activeSelf;
         internal Vector3Int? CurrentTargetCell => currentTargetCell;
+        internal bool TouchControlsEnabled => touchControlsEnabled;
+        internal bool HudExpanded => hudExpanded;
+        internal bool ShowBottomPanels => !touchControlsEnabled || hudExpanded;
+        internal bool ShowVirtualTouchPads => touchControlsEnabled && !hudExpanded;
 
         private void Awake()
         {
@@ -761,7 +795,13 @@ namespace Code2Create.UnitySandbox.LocalDemo
 #if ENABLE_LEGACY_INPUT_MANAGER
             if (walker != null)
             {
-                if (Input.GetMouseButtonDown(0))
+                if (Input.touchCount > 0)
+                {
+                    lastTouchSeenAt = Time.unscaledTime;
+                }
+                bool touchActiveOrRecent = Input.touchCount > 0 || (Time.unscaledTime - lastTouchSeenAt) < PostTouchMouseSuppressSec;
+
+                if (!touchActiveOrRecent && Input.GetMouseButtonDown(0))
                 {
                     Vector2 guiPos = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
                     bool overUi = IsPointOverUi(guiPos);
@@ -783,11 +823,13 @@ namespace Code2Create.UnitySandbox.LocalDemo
                         unfocusChatRequested = true;
                     }
 #endif
-                    if (!overUi)
+                    if (!overUi && !touchControlsEnabled)
                     {
                         walker.LockCursor();
                     }
                 }
+
+                ProcessTouchAndVirtualControls(touchActiveOrRecent);
 
                 if (!walker.IsTypingChat)
                 {
@@ -977,6 +1019,313 @@ namespace Code2Create.UnitySandbox.LocalDemo
             }
         }
 
+        internal void SetTouchControlsEnabled(bool enabled)
+        {
+            touchControlsEnabled = enabled;
+            ResetTouchPointers();
+            if (enabled)
+            {
+                walker?.UnlockCursor();
+                BlurAndHideChatIfNeeded();
+                hudExpanded = false;
+            }
+            else
+            {
+                hudExpanded = true;
+            }
+        }
+
+        private void BlurAndHideChatIfNeeded()
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            SandboxWsBlurChat();
+            SandboxWsSyncChatInputLayout(0f, 0f, 0f, 0f, string.Empty, 0);
+            if (walker != null) walker.IsTypingChat = false;
+            if (lastWebGlCaptureKeyboard != true)
+            {
+                WebGLInput.captureAllKeyboardInput = true;
+                lastWebGlCaptureKeyboard = true;
+            }
+#else
+            if (walker != null) walker.IsTypingChat = false;
+            unfocusChatRequested = true;
+#endif
+        }
+
+        private void CollapsePanelsForTouchIfActive()
+        {
+            if (!touchControlsEnabled) return;
+            ResetTouchPointers();
+            BlurAndHideChatIfNeeded();
+            hudExpanded = false;
+        }
+
+        private void ResetTouchPointers()
+        {
+            dpadPointerId = NoPointerId;
+            jumpPointerId = NoPointerId;
+            descendPointerId = NoPointerId;
+            lookPointerId = NoPointerId;
+            virtualRight = 0f;
+            virtualForward = 0f;
+            virtualJumpHeld = false;
+            virtualDescendHeld = false;
+            walker?.ClearVirtualInput();
+        }
+
+        private void ReleasePointerById(int pointerId)
+        {
+            if (pointerId == dpadPointerId)
+            {
+                dpadPointerId = NoPointerId;
+                virtualRight = 0f;
+                virtualForward = 0f;
+            }
+            if (pointerId == jumpPointerId)
+            {
+                jumpPointerId = NoPointerId;
+                virtualJumpHeld = false;
+            }
+            if (pointerId == descendPointerId)
+            {
+                descendPointerId = NoPointerId;
+                virtualDescendHeld = false;
+            }
+            if (pointerId == lookPointerId)
+            {
+                lookPointerId = NoPointerId;
+            }
+        }
+
+        internal void ComputeTouchControlRects(
+            float screenW,
+            float screenH,
+            float touchFlyBtnWidth,
+            out Rect dpadOuter,
+            out Rect dpadUp,
+            out Rect dpadLeft,
+            out Rect dpadCenter,
+            out Rect dpadRight,
+            out Rect dpadDown,
+            out Rect jumpBtn,
+            out Rect flyBtn,
+            out Rect descendBtn,
+            out Rect actionsHit)
+        {
+            bool compactTouch = screenW < 700f || screenH < 500f;
+            float cell = compactTouch ? 50f : 58f;
+            float gap = compactTouch ? 4f : 5f;
+            float sideInset = Mathf.Clamp(Mathf.Round(screenW * 0.055f), 18f, 68f);
+            float bottomInset = Mathf.Clamp(Mathf.Round(screenH * 0.065f), 20f, 64f);
+            float dpadSize = cell * 3f + gap * 2f;
+
+            dpadOuter = new Rect(sideInset, screenH - bottomInset - dpadSize, dpadSize, dpadSize);
+            dpadUp = new Rect(dpadOuter.x + cell + gap, dpadOuter.y, cell, cell);
+            dpadLeft = new Rect(dpadOuter.x, dpadOuter.y + cell + gap, cell, cell);
+            dpadCenter = new Rect(dpadOuter.x + cell + gap, dpadOuter.y + cell + gap, cell, cell);
+            dpadRight = new Rect(dpadOuter.x + (cell + gap) * 2f, dpadOuter.y + cell + gap, cell, cell);
+            dpadDown = new Rect(dpadOuter.x + cell + gap, dpadOuter.y + (cell + gap) * 2f, cell, cell);
+
+            float actGap = compactTouch ? 6f : 8f;
+            float flyH = compactTouch ? 44f : 48f;
+            float flyW = Mathf.Max(compactTouch ? 64f : 74f, touchFlyBtnWidth);
+            float actCenterX = screenW - sideInset - Mathf.Max(cell, flyW) * 0.5f;
+
+            descendBtn = new Rect(Mathf.Round(actCenterX - cell * 0.5f), screenH - bottomInset - cell, cell, cell);
+            flyBtn = new Rect(Mathf.Round(actCenterX - flyW * 0.5f), descendBtn.y - actGap - flyH, flyW, flyH);
+            jumpBtn = new Rect(Mathf.Round(actCenterX - cell * 0.5f), flyBtn.y - actGap - cell, cell, cell);
+
+            float hitMinX = Mathf.Min(jumpBtn.xMin, flyBtn.xMin, descendBtn.xMin) - 4f;
+            float hitMaxX = Mathf.Max(jumpBtn.xMax, flyBtn.xMax, descendBtn.xMax) + 4f;
+            float hitMinY = jumpBtn.yMin - 4f;
+            float hitMaxY = descendBtn.yMax + 4f;
+            actionsHit = Rect.MinMaxRect(hitMinX, hitMinY, hitMaxX, hitMaxY);
+        }
+
+        private void ApplyDpadGuiPoint(Vector2 guiPos, Rect dpadOuter)
+        {
+            float halfW = Mathf.Max(1f, dpadOuter.width * 0.5f);
+            float halfH = Mathf.Max(1f, dpadOuter.height * 0.5f);
+            float dx = (guiPos.x - dpadOuter.center.x) / halfW;
+            float dy = (guiPos.y - dpadOuter.center.y) / halfH;
+            const float deadzone = 0.22f;
+            virtualRight = dx > deadzone ? 1f : (dx < -deadzone ? -1f : 0f);
+            virtualForward = dy < -deadzone ? 1f : (dy > deadzone ? -1f : 0f);
+        }
+
+#if ENABLE_LEGACY_INPUT_MANAGER
+        private void ProcessTouchAndVirtualControls(bool touchActiveOrRecent)
+        {
+            ComputeTouchControlRects(
+                Screen.width, Screen.height, cachedTouchFlyBtnWidth,
+                out Rect dpadOuter, out _, out _, out _, out _, out _,
+                out Rect jumpBtn, out Rect flyBtn, out Rect descendBtn, out _);
+
+            bool jumpJustPressedThisFrame = false;
+            bool showPads = ShowVirtualTouchPads;
+
+            if (Input.touchCount > 0)
+            {
+                activeTouchIds.Clear();
+                for (int i = 0; i < Input.touchCount; i++)
+                {
+                    Touch t = Input.GetTouch(i);
+                    int id = t.fingerId;
+                    Vector2 guiPos = new Vector2(t.position.x, Screen.height - t.position.y);
+
+                    if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled)
+                    {
+                        ReleasePointerById(id);
+                        continue;
+                    }
+
+                    activeTouchIds.Add(id);
+                    if (t.phase == TouchPhase.Began)
+                    {
+                        if (walker.IsTypingChat && !chatPanelRect.Contains(guiPos))
+                        {
+                            BlurAndHideChatIfNeeded();
+                        }
+                        if (showPads)
+                        {
+                            if (dpadOuter.Contains(guiPos) && dpadPointerId == NoPointerId)
+                            {
+                                dpadPointerId = id;
+                                ApplyDpadGuiPoint(guiPos, dpadOuter);
+                            }
+                            else if (jumpBtn.Contains(guiPos) && jumpPointerId == NoPointerId)
+                            {
+                                jumpPointerId = id;
+                                virtualJumpHeld = true;
+                                jumpJustPressedThisFrame = true;
+                            }
+                            else if (flyBtn.Contains(guiPos))
+                            {
+                                walker.ToggleFlying();
+                            }
+                            else if (descendBtn.Contains(guiPos) && descendPointerId == NoPointerId)
+                            {
+                                descendPointerId = id;
+                                virtualDescendHeld = true;
+                            }
+                            else if (!IsPointOverUi(guiPos) && lookPointerId == NoPointerId)
+                            {
+                                lookPointerId = id;
+                                lookLastGuiPos = guiPos;
+                            }
+                        }
+                        else if (!IsPointOverUi(guiPos) && lookPointerId == NoPointerId)
+                        {
+                            lookPointerId = id;
+                            lookLastGuiPos = guiPos;
+                        }
+                    }
+                    else if (t.phase == TouchPhase.Moved || t.phase == TouchPhase.Stationary)
+                    {
+                        if (id == dpadPointerId)
+                        {
+                            ApplyDpadGuiPoint(guiPos, dpadOuter);
+                        }
+                        else if (id == lookPointerId)
+                        {
+                            Vector2 delta = guiPos - lookLastGuiPos;
+                            lookLastGuiPos = guiPos;
+                            if (delta.sqrMagnitude > 0.0001f)
+                            {
+                                walker.ApplyLookDeltaDegrees(
+                                    delta.x * TouchLookSensitivityDegPerPx,
+                                    delta.y * TouchLookSensitivityDegPerPx);
+                            }
+                        }
+                    }
+                }
+
+                // Sweep any finger IDs missing from Input.touches so lost touchcancel events never stick.
+                if (dpadPointerId >= 0 && !activeTouchIds.Contains(dpadPointerId)) ReleasePointerById(dpadPointerId);
+                if (jumpPointerId >= 0 && !activeTouchIds.Contains(jumpPointerId)) ReleasePointerById(jumpPointerId);
+                if (descendPointerId >= 0 && !activeTouchIds.Contains(descendPointerId)) ReleasePointerById(descendPointerId);
+                if (lookPointerId >= 0 && !activeTouchIds.Contains(lookPointerId)) ReleasePointerById(lookPointerId);
+            }
+            else
+            {
+                if (dpadPointerId >= 0) ReleasePointerById(dpadPointerId);
+                if (jumpPointerId >= 0) ReleasePointerById(jumpPointerId);
+                if (descendPointerId >= 0) ReleasePointerById(descendPointerId);
+                if (lookPointerId >= 0) ReleasePointerById(lookPointerId);
+
+                if (!touchActiveOrRecent && touchControlsEnabled && Cursor.lockState != CursorLockMode.Locked)
+                {
+                    Vector2 mouseGui = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
+                    if (Input.GetMouseButtonDown(0))
+                    {
+                        if (showPads)
+                        {
+                            if (dpadOuter.Contains(mouseGui) && dpadPointerId == NoPointerId)
+                            {
+                                dpadPointerId = MousePointerId;
+                                ApplyDpadGuiPoint(mouseGui, dpadOuter);
+                            }
+                            else if (jumpBtn.Contains(mouseGui) && jumpPointerId == NoPointerId)
+                            {
+                                jumpPointerId = MousePointerId;
+                                virtualJumpHeld = true;
+                                jumpJustPressedThisFrame = true;
+                            }
+                            else if (flyBtn.Contains(mouseGui))
+                            {
+                                walker.ToggleFlying();
+                            }
+                            else if (descendBtn.Contains(mouseGui) && descendPointerId == NoPointerId)
+                            {
+                                descendPointerId = MousePointerId;
+                                virtualDescendHeld = true;
+                            }
+                            else if (!IsPointOverUi(mouseGui) && lookPointerId == NoPointerId)
+                            {
+                                lookPointerId = MousePointerId;
+                                lookLastGuiPos = mouseGui;
+                            }
+                        }
+                        else if (!IsPointOverUi(mouseGui) && lookPointerId == NoPointerId)
+                        {
+                            lookPointerId = MousePointerId;
+                            lookLastGuiPos = mouseGui;
+                        }
+                    }
+                    else if (Input.GetMouseButton(0))
+                    {
+                        if (dpadPointerId == MousePointerId)
+                        {
+                            ApplyDpadGuiPoint(mouseGui, dpadOuter);
+                        }
+                        else if (lookPointerId == MousePointerId)
+                        {
+                            Vector2 delta = mouseGui - lookLastGuiPos;
+                            lookLastGuiPos = mouseGui;
+                            if (delta.sqrMagnitude > 0.0001f)
+                            {
+                                walker.ApplyLookDeltaDegrees(
+                                    delta.x * TouchLookSensitivityDegPerPx,
+                                    delta.y * TouchLookSensitivityDegPerPx);
+                            }
+                        }
+                    }
+
+                    if (Input.GetMouseButtonUp(0))
+                    {
+                        ReleasePointerById(MousePointerId);
+                    }
+                }
+                else
+                {
+                    ReleasePointerById(MousePointerId);
+                }
+            }
+
+            walker.SetVirtualInput(virtualRight, virtualForward, virtualJumpHeld, jumpJustPressedThisFrame, virtualDescendHeld);
+        }
+#endif
+
         private bool IsPointOverUi(Vector2 guiPoint)
         {
             for (int i = 0; i < uiHitRects.Count; i++)
@@ -1028,8 +1377,11 @@ namespace Code2Create.UnitySandbox.LocalDemo
         private void EnsureStyles()
         {
             bool compact = Screen.width <= 840;
-            if (textStyle != null && compact == lastCompactStyle) return;
+            bool compactTouch = Screen.width < 700 || Screen.height < 500;
+            if (textStyle != null && activeToggleButtonStyle != null && touchPadIdleStyle != null &&
+                compact == lastCompactStyle && compactTouch == lastCompactTouchStyle) return;
             lastCompactStyle = compact;
+            lastCompactTouchStyle = compactTouch;
             if (loadedFont == null) LoadBundledFont();
             int fontSize = compact ? 14 : 16;
 
@@ -1191,6 +1543,72 @@ namespace Code2Create.UnitySandbox.LocalDemo
             };
             langItemActiveStyle.normal.background = langItemActiveBgTexture;
             langItemActiveStyle.normal.textColor = Color.white;
+
+            if (activeToggleBgTexture == null)
+            {
+                activeToggleBgTexture = MakeSolidTexture(new Color(0.15f, 0.39f, 0.92f, 0.90f));
+            }
+            if (touchPadIdleBgTexture == null)
+            {
+                touchPadIdleBgTexture = MakeSolidTexture(new Color(0.06f, 0.09f, 0.16f, 0.56f));
+            }
+            if (touchPadActiveBgTexture == null)
+            {
+                touchPadActiveBgTexture = MakeSolidTexture(new Color(0.23f, 0.51f, 0.96f, 0.78f));
+            }
+            if (touchPadMutedBgTexture == null)
+            {
+                touchPadMutedBgTexture = MakeSolidTexture(new Color(0.06f, 0.09f, 0.16f, 0.28f));
+            }
+            if (touchPadCenterBgTexture == null)
+            {
+                touchPadCenterBgTexture = MakeSolidTexture(new Color(0.06f, 0.09f, 0.16f, 0.36f));
+            }
+
+            activeToggleButtonStyle = new GUIStyle(buttonStyle)
+            {
+                fontStyle = FontStyle.Bold
+            };
+            activeToggleButtonStyle.normal.background = activeToggleBgTexture;
+            activeToggleButtonStyle.hover.background = activeToggleBgTexture;
+            activeToggleButtonStyle.active.background = activeToggleBgTexture;
+            activeToggleButtonStyle.normal.textColor = Color.white;
+            activeToggleButtonStyle.hover.textColor = Color.white;
+            activeToggleButtonStyle.active.textColor = Color.white;
+
+            int padFontSize = compactTouch ? 18 : 20;
+            int flyFontSize = compactTouch ? 12 : 14;
+            touchPadIdleStyle = new GUIStyle(GUI.skin.box)
+            {
+                font = loadedFont,
+                fontSize = padFontSize,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = false,
+                richText = false
+            };
+            touchPadIdleStyle.normal.background = touchPadIdleBgTexture;
+            touchPadIdleStyle.normal.textColor = new Color(0.97f, 0.98f, 1f, 0.96f);
+
+            touchPadActiveStyle = new GUIStyle(touchPadIdleStyle);
+            touchPadActiveStyle.normal.background = touchPadActiveBgTexture;
+            touchPadActiveStyle.normal.textColor = Color.white;
+
+            touchPadMutedStyle = new GUIStyle(touchPadIdleStyle);
+            touchPadMutedStyle.normal.background = touchPadMutedBgTexture;
+            touchPadMutedStyle.normal.textColor = new Color(0.90f, 0.93f, 0.98f, 0.48f);
+
+            touchPadCenterStyle = new GUIStyle(GUI.skin.box);
+            touchPadCenterStyle.normal.background = touchPadCenterBgTexture;
+
+            touchFlyIdleStyle = new GUIStyle(touchPadIdleStyle)
+            {
+                fontSize = flyFontSize
+            };
+            touchFlyActiveStyle = new GUIStyle(touchPadActiveStyle)
+            {
+                fontSize = flyFontSize
+            };
         }
 
         private static Texture2D MakeSolidTexture(Color color)
@@ -1547,8 +1965,43 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 langMenuH);
 
             // 左上：常時表示の大きめ太字等幅座標行＋（展開時のみ）詳細ステータス・操作ボタン・個人版時刻行
-            float topMaxW = Mathf.Max(220f, Screen.width - langBtnW - margin * 3f);
+            bool ultraNarrow = Screen.width < 580;
+            float topY = ultraNarrow ? (langBtnRect.yMax + 4f) : margin;
+            float topMaxW = ultraNarrow
+                ? Mathf.Max(220f, Screen.width - margin * 2f)
+                : Mathf.Max(220f, Screen.width - langBtnW - margin * 3f);
             float topWidth = Mathf.Min(narrow ? 690f : 800f, topMaxW);
+
+            BuildMcRemoteHudLines(out string hudRich, out string hudPlain);
+            reusableHudContent.text = hudPlain;
+            float coordNeededW = coordShadowStyle.CalcSize(reusableHudContent).x + 6f;
+
+            string targetBtnLabel = DemoText.TargetToggleButton(currentLang, hudTargetMode);
+            float targetBtnW = CalcButtonWidth(targetBtnLabel, narrow ? 92f : 104f);
+            string speedBtnLabel = DemoText.SpeedButton(currentLang, walker.IsFastSpeed);
+            float speedBtnW = CalcButtonWidth(speedBtnLabel, narrow ? 54f : 62f);
+            string touchBtnLabel = DemoText.TouchToggleButton(currentLang, touchControlsEnabled);
+            float touchBtnW = CalcButtonWidth(touchBtnLabel, narrow ? 68f : 78f);
+            string expandBtnLabel = DemoText.ExpandButton(currentLang, hudExpanded);
+            float expandBtnW = CalcButtonWidth(expandBtnLabel, narrow ? 48f : 56f);
+            float row1ButtonsW = targetBtnW + speedBtnW + touchBtnW + expandBtnW + 18f;
+            bool wrapRow1Buttons = coordNeededW + row1ButtonsW > topWidth - 16f;
+            float row1BtnH = narrow ? 24f : 26f;
+
+            SyncStatusKind statusKind = syncClient != null ? syncClient.StatusKind : SyncStatusKind.LocalOnly;
+            string topDetailText = DemoText.TopDetailLine(currentLang, statusKind, activeStreamId, blocks.Count, walker.IsFlying);
+            float detailExtraH = 0f;
+            if (hudExpanded)
+            {
+                float resyncReserveW = (syncClient != null && syncClient.IsConnected)
+                    ? CalcButtonWidth(DemoText.ResyncButton(currentLang), narrow ? 52f : 60f) + 6f
+                    : 0f;
+                float fullReserveW = CalcButtonWidth(DemoText.FullscreenButton(currentLang), narrow ? 48f : 56f) + 6f;
+                float detailAvailW = Mathf.Max(80f, topWidth - 16f - resyncReserveW - fullReserveW);
+                reusableHudContent.text = topDetailText;
+                detailExtraH = Mathf.Max(0f, smallTextStyle.CalcHeight(reusableHudContent, detailAvailW) - 18f);
+            }
+
             float presetMinW = narrow ? 30f : 34f;
             float presetsTotalW = 0f;
             for (int i = 0; i < DemoDayNight.PresetTicks.Length; i++)
@@ -1558,11 +2011,15 @@ namespace Code2Create.UnitySandbox.LocalDemo
             float readoutW = narrow ? 104f : 116f;
             float playBtnW = narrow ? 26f : 28f;
             bool splitTimeRow = topWidth < 480f || (readoutW + playBtnW + 76f + presetsTotalW > topWidth - 16f);
-            float topHeight = hudExpanded ? (splitTimeRow ? 122f : (narrow ? 94f : 104f)) : (narrow ? 38f : 44f);
-            var topRect = new Rect(margin, margin, topWidth, topHeight);
+            float wrapExtraH = wrapRow1Buttons ? (row1BtnH + 2f) : 0f;
+            float topHeight = (hudExpanded ? (splitTimeRow ? 124f : (narrow ? 94f : 104f)) : (narrow ? 38f : 44f)) + wrapExtraH + detailExtraH;
+            var topRect = new Rect(margin, topY, topWidth, topHeight);
+
+            bool showBottomPanels = ShowBottomPanels;
+            bool showTouchPads = ShowVirtualTouchPads;
 
             // 右下：下端固定でキーバインド説明を上へ折りたたみ、5×5区画ボタンの縦幅を拡大する
-            float rightWidth = narrow ? 324f : 376f;
+            float rightWidth = ultraNarrow ? Mathf.Max(220f, Screen.width - margin * 2f) : (narrow ? 324f : 376f);
             float plotBtnH = narrow ? 24f : 28f;
             float keybindContentW = rightWidth - 16f;
             float keybindBlockH = 8f;
@@ -1582,18 +2039,48 @@ namespace Code2Create.UnitySandbox.LocalDemo
             float rightHeight = baseRightHeight + (keybindsExpanded ? keybindBlockH : 0f);
             var rightRect = new Rect(Screen.width - rightWidth - margin, Screen.height - rightHeight - margin, rightWidth, rightHeight);
 
-            float chatWidth = narrow
-                ? Mathf.Max(220f, Screen.width - rightWidth - margin * 3f)
-                : Mathf.Min(540f, Screen.width - rightWidth - margin * 3f);
-            float chatHeight = narrow ? 228f : 252f;
-            var chatRect = new Rect(margin, Screen.height - chatHeight - margin, chatWidth, chatHeight);
-            chatPanelRect = chatRect;
+            Rect chatRect;
+            if (ultraNarrow)
+            {
+                float chatWidth = rightWidth;
+                float availAboveRight = Mathf.Max(96f, rightRect.y - topRect.yMax - margin * 2f);
+                float chatHeight = Mathf.Min(136f, availAboveRight);
+                chatRect = new Rect(margin, rightRect.y - margin - chatHeight, chatWidth, chatHeight);
+            }
+            else
+            {
+                float chatWidth = narrow
+                    ? Mathf.Max(220f, Screen.width - rightWidth - margin * 3f)
+                    : Mathf.Min(540f, Screen.width - rightWidth - margin * 3f);
+                float chatHeight = narrow ? 228f : 252f;
+                chatRect = new Rect(margin, Screen.height - chatHeight - margin, chatWidth, chatHeight);
+            }
+            chatPanelRect = showBottomPanels ? chatRect : Rect.zero;
+
+            string flyLabel = DemoText.TouchFlyButton(currentLang);
+            reusableHudContent.text = flyLabel;
+            cachedTouchFlyBtnWidth = touchFlyIdleStyle.CalcSize(reusableHudContent).x + 18f;
 
             uiHitRects.Add(topRect);
             uiHitRects.Add(langBtnRect);
             if (langMenuOpen) uiHitRects.Add(langMenuRect);
-            uiHitRects.Add(rightRect);
-            uiHitRects.Add(chatRect);
+            if (showBottomPanels)
+            {
+                uiHitRects.Add(rightRect);
+                uiHitRects.Add(chatRect);
+            }
+
+            Rect dpadOuter = default, dpadUp = default, dpadLeft = default, dpadCenter = default, dpadRight = default, dpadDown = default;
+            Rect jumpBtn = default, flyBtn = default, descendBtn = default, actionsHit = default;
+            if (showTouchPads)
+            {
+                ComputeTouchControlRects(
+                    Screen.width, Screen.height, cachedTouchFlyBtnWidth,
+                    out dpadOuter, out dpadUp, out dpadLeft, out dpadCenter, out dpadRight, out dpadDown,
+                    out jumpBtn, out flyBtn, out descendBtn, out actionsHit);
+                uiHitRects.Add(dpadOuter);
+                uiHitRects.Add(actionsHit);
+            }
 
             if (langMenuOpen && Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Escape)
             {
@@ -1608,7 +2095,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
                     langMenuOpen = false;
                 }
 #if UNITY_WEBGL && !UNITY_EDITOR
-                if (!chatRect.Contains(Event.current.mousePosition))
+                if (!showBottomPanels || !chatRect.Contains(Event.current.mousePosition))
                 {
                     if (SandboxWsIsChatFocused() != 0 || walker.IsTypingChat)
                     {
@@ -1632,7 +2119,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
                     SandboxWsFocusChat(0, 1);
                 }
 #else
-                if (!chatRect.Contains(Event.current.mousePosition))
+                if (!showBottomPanels || !chatRect.Contains(Event.current.mousePosition))
                 {
                     if (walker.IsTypingChat)
                     {
@@ -1655,7 +2142,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
 #endif
             }
 
-            if (Event.current.type == EventType.ScrollWheel && chatRect.Contains(Event.current.mousePosition))
+            if (showBottomPanels && Event.current.type == EventType.ScrollWheel && chatRect.Contains(Event.current.mousePosition))
             {
                 chatScrollOffsetPx = Mathf.Max(0f, chatScrollOffsetPx - Event.current.delta.y * 18f);
                 Event.current.Use();
@@ -1666,7 +2153,6 @@ namespace Code2Create.UnitySandbox.LocalDemo
             GUILayout.BeginArea(new Rect(topRect.x + 6f, topRect.y + 4f, topRect.width - 12f, topRect.height - 8f));
 
             GUILayout.BeginHorizontal();
-            BuildMcRemoteHudLines(out string hudRich, out string hudPlain);
             reusableHudContent.text = hudPlain;
             Rect coordRect = GUILayoutUtility.GetRect(reusableHudContent, coordShadowStyle);
             GUI.Label(
@@ -1678,29 +2164,40 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 hudRich,
                 coordTextStyle);
             GUILayout.FlexibleSpace();
-            string targetBtnLabel = DemoText.TargetToggleButton(currentLang, hudTargetMode);
-            if (GUILayout.Button(targetBtnLabel, buttonStyle, GUILayout.Width(CalcButtonWidth(targetBtnLabel, narrow ? 92f : 104f))))
+            if (wrapRow1Buttons)
+            {
+                GUILayout.EndHorizontal();
+                GUILayout.BeginHorizontal(GUILayout.Height(row1BtnH));
+            }
+            if (GUILayout.Button(targetBtnLabel, buttonStyle, GUILayout.Width(targetBtnW)))
             {
                 hudTargetMode = !hudTargetMode;
             }
-            string speedBtnLabel = DemoText.SpeedButton(currentLang, walker.IsFastSpeed);
-            if (GUILayout.Button(speedBtnLabel, buttonStyle, GUILayout.Width(CalcButtonWidth(speedBtnLabel, narrow ? 54f : 62f))))
+            if (GUILayout.Button(speedBtnLabel, buttonStyle, GUILayout.Width(speedBtnW)))
             {
                 walker.IsFastSpeed = !walker.IsFastSpeed;
             }
-            string expandBtnLabel = DemoText.ExpandButton(currentLang, hudExpanded);
-            if (GUILayout.Button(expandBtnLabel, buttonStyle, GUILayout.Width(CalcButtonWidth(expandBtnLabel, narrow ? 48f : 56f))))
+            if (GUILayout.Button(touchBtnLabel, touchControlsEnabled ? activeToggleButtonStyle : buttonStyle, GUILayout.Width(touchBtnW)))
+            {
+                SetTouchControlsEnabled(!touchControlsEnabled);
+            }
+            if (GUILayout.Button(expandBtnLabel, buttonStyle, GUILayout.Width(expandBtnW)))
             {
                 hudExpanded = !hudExpanded;
+                if (touchControlsEnabled)
+                {
+                    ResetTouchPointers();
+                    if (!hudExpanded) BlurAndHideChatIfNeeded();
+                }
             }
+            if (wrapRow1Buttons) GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
 
             if (hudExpanded)
             {
                 GUILayout.Space(2f);
                 GUILayout.BeginHorizontal();
-                SyncStatusKind statusKind = syncClient != null ? syncClient.StatusKind : SyncStatusKind.LocalOnly;
-                GUILayout.Label(DemoText.TopDetailLine(currentLang, statusKind, activeStreamId, blocks.Count, walker.IsFlying), smallTextStyle);
+                GUILayout.Label(topDetailText, smallTextStyle);
                 GUILayout.FlexibleSpace();
                 string resyncBtnLabel = DemoText.ResyncButton(currentLang);
                 if (syncClient != null && syncClient.IsConnected && GUILayout.Button(resyncBtnLabel, buttonStyle, GUILayout.Width(CalcButtonWidth(resyncBtnLabel, narrow ? 52f : 60f))))
@@ -1777,6 +2274,8 @@ namespace Code2Create.UnitySandbox.LocalDemo
 
             GUILayout.EndArea();
 
+            if (showBottomPanels)
+            {
             // 右下：キー操作案内（開閉可）＋区画5×5ワープ＋（オフライン見本）＋直前のブロックへ／発光切替／操作開閉（最下行下端をチャット下端と揃える）
             GUI.Box(rightRect, GUIContent.none, darkBoxStyle);
             GUILayout.BeginArea(new Rect(rightRect.x + 6f, rightRect.y + 5f, rightRect.width - 12f, rightRect.height - 10f));
@@ -1800,6 +2299,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
                     if (GUILayout.Button(DemoText.PlotButtonLabel(currentLang, plotIdx), plotButtonStyle, GUILayout.Height(plotBtnH)))
                     {
                         walker.WarpToPlot(plotIdx);
+                        CollapsePanelsForTouchIfActive();
                     }
                 }
                 GUILayout.EndHorizontal();
@@ -1808,10 +2308,10 @@ namespace Code2Create.UnitySandbox.LocalDemo
             if (!hasOnlineSnapshot)
             {
                 GUILayout.BeginHorizontal();
-                if (GUILayout.Button(DemoText.PresetButton(currentLang, 0), buttonStyle)) PopulateMode(0);
-                if (GUILayout.Button(DemoText.PresetButton(currentLang, 1), buttonStyle)) PopulateMode(1);
-                if (GUILayout.Button(DemoText.PresetButton(currentLang, 2), buttonStyle)) PopulateMode(2);
-                if (GUILayout.Button(DemoText.PresetButton(currentLang, 3), buttonStyle)) walker.ResetPose();
+                if (GUILayout.Button(DemoText.PresetButton(currentLang, 0), buttonStyle)) { PopulateMode(0); CollapsePanelsForTouchIfActive(); }
+                if (GUILayout.Button(DemoText.PresetButton(currentLang, 1), buttonStyle)) { PopulateMode(1); CollapsePanelsForTouchIfActive(); }
+                if (GUILayout.Button(DemoText.PresetButton(currentLang, 2), buttonStyle)) { PopulateMode(2); CollapsePanelsForTouchIfActive(); }
+                if (GUILayout.Button(DemoText.PresetButton(currentLang, 3), buttonStyle)) { walker.ResetPose(); CollapsePanelsForTouchIfActive(); }
                 GUILayout.EndHorizontal();
             }
 
@@ -1820,6 +2320,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
             {
                 if (blocks.LastPlacedCell.HasValue) walker.WarpNearCell(blocks.LastPlacedCell.Value);
                 else walker.WarpToPlot(DemoCoordinates.DefaultIntroPlotIndex);
+                CollapsePanelsForTouchIfActive();
             }
             string glowBtnLabel = DemoText.HighlightToggleButton(currentLang, blocks.HighlightEnabled);
             if (GUILayout.Button(glowBtnLabel, buttonStyle, GUILayout.Width(CalcButtonWidth(glowBtnLabel, narrow ? 68f : 78f))))
@@ -1986,6 +2487,33 @@ namespace Code2Create.UnitySandbox.LocalDemo
             GUILayout.EndHorizontal();
             GUILayout.EndArea();
 #endif
+            }
+            else
+            {
+#if UNITY_WEBGL && !UNITY_EDITOR
+                if (Event.current.type == EventType.Repaint)
+                {
+                    SandboxWsSyncChatInputLayout(0f, 0f, 0f, 0f, string.Empty, 0);
+                }
+#endif
+            }
+
+            if (showTouchPads)
+            {
+                // Draw virtual pads with GUI.Box so multi-touch is tracked by fingerId without IMGUI single-pointer contention.
+                GUI.Box(dpadUp, "▲", virtualForward > 0.25f ? touchPadActiveStyle : touchPadIdleStyle);
+                GUI.Box(dpadLeft, "◀", virtualRight < -0.25f ? touchPadActiveStyle : touchPadIdleStyle);
+                GUI.Box(dpadCenter, GUIContent.none, touchPadCenterStyle);
+                GUI.Box(dpadRight, "▶", virtualRight > 0.25f ? touchPadActiveStyle : touchPadIdleStyle);
+                GUI.Box(dpadDown, "▼", virtualForward < -0.25f ? touchPadActiveStyle : touchPadIdleStyle);
+
+                GUI.Box(jumpBtn, "▲", virtualJumpHeld ? touchPadActiveStyle : touchPadIdleStyle);
+                GUI.Box(flyBtn, flyLabel, walker.IsFlying ? touchFlyActiveStyle : touchFlyIdleStyle);
+                GUIStyle descendStyle = virtualDescendHeld
+                    ? touchPadActiveStyle
+                    : (walker.IsFlying ? touchPadIdleStyle : touchPadMutedStyle);
+                GUI.Box(descendBtn, "▼", descendStyle);
+            }
 
             // 画面中央レティクル（黒・太め・大きめ）
             float cx = Mathf.Round(Screen.width * 0.5f);
@@ -2039,6 +2567,11 @@ namespace Code2Create.UnitySandbox.LocalDemo
             ReleaseTexture(ref langMenuBgTexture);
             ReleaseTexture(ref langItemActiveBgTexture);
             ReleaseTexture(ref langItemHoverBgTexture);
+            ReleaseTexture(ref activeToggleBgTexture);
+            ReleaseTexture(ref touchPadIdleBgTexture);
+            ReleaseTexture(ref touchPadActiveBgTexture);
+            ReleaseTexture(ref touchPadMutedBgTexture);
+            ReleaseTexture(ref touchPadCenterBgTexture);
             syncClient?.Dispose();
             blocks?.Dispose();
             DemoPalette.Release(generated);

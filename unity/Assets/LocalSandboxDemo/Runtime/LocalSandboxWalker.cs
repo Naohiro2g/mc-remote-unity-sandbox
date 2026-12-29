@@ -26,6 +26,10 @@ namespace Code2Create.UnitySandbox.LocalDemo
         private float lastSpaceDownTime = -10f;
         private float lastShiftDownTime = -10f;
         private float lockGraceUntil = -10f;
+        private Vector2 virtualMove;
+        private bool virtualJumpHeld;
+        private bool virtualJumpJustPressed;
+        private bool virtualDescendHeld;
 
         internal Camera View { get; private set; }
         internal bool IsTypingChat { get; set; }
@@ -94,12 +98,76 @@ namespace Code2Create.UnitySandbox.LocalDemo
 
             var horizontal = Input.GetAxisRaw("Horizontal");
             var forward = Input.GetAxisRaw("Vertical");
+            bool spaceDown = Input.GetKeyDown(KeyCode.Space);
+            bool spaceHeld = Input.GetKey(KeyCode.Space);
+            bool shiftDown = Input.GetKeyDown(KeyCode.LeftShift) || Input.GetKeyDown(KeyCode.RightShift);
+            bool shiftHeld = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+            StepWithInput(Time.deltaTime, horizontal, forward, spaceDown, spaceHeld, shiftDown, shiftHeld);
+#endif
+        }
+
+        internal void SetVirtualInput(float right, float forward, bool jumpHeld, bool jumpJustPressed, bool descendHeld)
+        {
+            virtualMove = new Vector2(Mathf.Clamp(right, -1f, 1f), Mathf.Clamp(forward, -1f, 1f));
+            virtualJumpHeld = jumpHeld;
+            virtualJumpJustPressed |= jumpJustPressed;
+            virtualDescendHeld = descendHeld;
+        }
+
+        internal void ClearVirtualInput()
+        {
+            virtualMove = Vector2.zero;
+            virtualJumpHeld = false;
+            virtualJumpJustPressed = false;
+            virtualDescendHeld = false;
+        }
+
+        internal void SetFlying(bool flying)
+        {
+            isFlying = flying;
+            verticalSpeed = 0f;
+            lastSpaceDownTime = -10f;
+            lastShiftDownTime = -10f;
+        }
+
+        internal void ToggleFlying() => SetFlying(!isFlying);
+
+        internal void ApplyLookDeltaDegrees(float yawDeltaDeg, float pitchDeltaDeg)
+        {
+            if (IsTypingChat || View == null) return;
+            if (Mathf.Abs(yawDeltaDeg) > 0.0001f)
+            {
+                transform.Rotate(0f, yawDeltaDeg, 0f);
+            }
+            if (Mathf.Abs(pitchDeltaDeg) > 0.0001f)
+            {
+                pitch = Mathf.Clamp(pitch + pitchDeltaDeg, -90f, 90f);
+                View.transform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+            }
+        }
+
+        internal void StepWithInput(
+            float dt,
+            float keyHorizontal,
+            float keyForward,
+            bool keySpaceDown,
+            bool keySpaceHeld,
+            bool keyShiftDown,
+            bool keyShiftHeld)
+        {
+            if (body == null) return;
+
+            float horizontal = Mathf.Clamp(keyHorizontal + virtualMove.x, -1f, 1f);
+            float forward = Mathf.Clamp(keyForward + virtualMove.y, -1f, 1f);
+            bool vJumpDown = virtualJumpJustPressed;
+            virtualJumpJustPressed = false;
+
             float moveSpeed = isFlying
                 ? FlyHorizontalSpeed * (IsFastSpeed ? FastFlyHorizontalMultiplier : 1f)
                 : WalkSpeed * (IsFastSpeed ? FastWalkMultiplier : 1f);
-            var movement = transform.TransformDirection(Vector3.ClampMagnitude(new Vector3(horizontal, 0, forward), 1)) * moveSpeed;
+            var movement = transform.TransformDirection(Vector3.ClampMagnitude(new Vector3(horizontal, 0f, forward), 1f)) * moveSpeed;
 
-            if (Input.GetKeyDown(KeyCode.Space))
+            if (keySpaceDown)
             {
                 if (!isFlying && Time.unscaledTime - lastSpaceDownTime <= DoubleTapThreshold)
                 {
@@ -114,7 +182,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 }
             }
 
-            if (Input.GetKeyDown(KeyCode.LeftShift) || Input.GetKeyDown(KeyCode.RightShift))
+            if (keyShiftDown)
             {
                 if (isFlying && Time.unscaledTime - lastShiftDownTime <= DoubleTapThreshold)
                 {
@@ -132,28 +200,29 @@ namespace Code2Create.UnitySandbox.LocalDemo
             if (isFlying)
             {
                 float verticalDir = 0f;
-                if (Input.GetKey(KeyCode.Space) && transform.position.y < 340f) verticalDir += 1f;
-                if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)) verticalDir -= 1f;
+                bool up = keySpaceHeld || virtualJumpHeld;
+                bool down = keyShiftHeld || virtualDescendHeld;
+                if (up && transform.position.y < 340f) verticalDir += 1f;
+                if (down) verticalDir -= 1f;
                 verticalSpeed = verticalDir * FlyVerticalSpeed * (IsFastSpeed ? FastFlyVerticalMultiplier : 1f);
             }
             else
             {
-                if (body.isGrounded && verticalSpeed < 0)
+                if (body.isGrounded && verticalSpeed < 0f)
                 {
                     verticalSpeed = -2f;
-                    if (Input.GetKeyDown(KeyCode.Space)) verticalSpeed = 6.2f;
+                    if (keySpaceDown || vJumpDown || virtualJumpHeld) verticalSpeed = 6.2f;
                 }
-                verticalSpeed += Physics.gravity.y * Time.deltaTime;
+                verticalSpeed += Physics.gravity.y * dt;
             }
 
             movement.y = verticalSpeed;
             if (!(isFlying && movement.sqrMagnitude == 0f))
             {
-                body.Move(movement * Time.deltaTime);
+                body.Move(movement * dt);
             }
 
             EnforceWorldBoundsAndRespawn();
-#endif
         }
 
         internal void LockCursor()
@@ -246,6 +315,7 @@ namespace Code2Create.UnitySandbox.LocalDemo
         internal void ResetPose()
         {
             if (body == null) return;
+            ClearVirtualInput();
             isFlying = false;
             body.enabled = false;
             transform.SetPositionAndRotation(spawn, Quaternion.identity);

@@ -93,6 +93,9 @@ namespace Code2Create.UnitySandbox.LocalDemo
             internal string PairAssist;
             internal string Send;
             internal string ChatPlaceholder;
+            internal string TouchOn;
+            internal string TouchOff;
+            internal string TouchFly;
         }
 
         private static readonly LocaleStrings[] Table =
@@ -150,7 +153,10 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 PairOfflineHint = "[ヒント] 同期サーバーに接続するとペアリング承認が有効になります。",
                 PairAssist = "入力補助",
                 Send = "送信",
-                ChatPlaceholder = "メッセージ または /mcremote pair NNN-NNN"
+                ChatPlaceholder = "メッセージ または /mcremote pair NNN-NNN",
+                TouchOn = "タッチ:ON",
+                TouchOff = "タッチ:OFF",
+                TouchFly = "飛行"
             },
             // JaHira (Easy Japanese + word spacing + Latin proper nouns/commands/keys + katakana loanwords)
             new LocaleStrings
@@ -205,7 +211,10 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 PairOfflineHint = "[ヒント] サーバー に つながると ペアリング できます。",
                 PairAssist = "コマンド",
                 Send = "おくる",
-                ChatPlaceholder = "メッセージ か /mcremote pair NNN-NNN"
+                ChatPlaceholder = "メッセージ か /mcremote pair NNN-NNN",
+                TouchOn = "タッチ:ON",
+                TouchOff = "タッチ:OFF",
+                TouchFly = "とぶ"
             },
             // En
             new LocaleStrings
@@ -260,7 +269,10 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 PairOfflineHint = "[Hint] Pair approval works when connected to the sync server.",
                 PairAssist = "Pair Cmd",
                 Send = "Send",
-                ChatPlaceholder = "Message or /mcremote pair NNN-NNN"
+                ChatPlaceholder = "Message or /mcremote pair NNN-NNN",
+                TouchOn = "Touch:ON",
+                TouchOff = "Touch:OFF",
+                TouchFly = "Fly"
             },
             // It
             new LocaleStrings
@@ -315,7 +327,10 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 PairOfflineHint = "[Suggerimento] Il pairing funziona quando sei connesso al server.",
                 PairAssist = "Comando",
                 Send = "Invia",
-                ChatPlaceholder = "Messaggio o /mcremote pair NNN-NNN"
+                ChatPlaceholder = "Messaggio o /mcremote pair NNN-NNN",
+                TouchOn = "Touch:ON",
+                TouchOff = "Touch:OFF",
+                TouchFly = "Vola"
             },
             // Es
             new LocaleStrings
@@ -370,7 +385,10 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 PairOfflineHint = "[Pista] El pairing funciona al conectar con el servidor.",
                 PairAssist = "Comando",
                 Send = "Enviar",
-                ChatPlaceholder = "Mensaje o /mcremote pair NNN-NNN"
+                ChatPlaceholder = "Mensaje o /mcremote pair NNN-NNN",
+                TouchOn = "Táctil:SÍ",
+                TouchOff = "Táctil:NO",
+                TouchFly = "Volar"
             },
             // Fr
             new LocaleStrings
@@ -425,7 +443,10 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 PairOfflineHint = "[Astuce] Le pairing fonctionne une fois connecté au serveur.",
                 PairAssist = "Commande",
                 Send = "Envoyer",
-                ChatPlaceholder = "Message ou /mcremote pair NNN-NNN"
+                ChatPlaceholder = "Message ou /mcremote pair NNN-NNN",
+                TouchOn = "Tactile:OUI",
+                TouchOff = "Tactile:NON",
+                TouchFly = "Voler"
             },
             // De
             new LocaleStrings
@@ -480,7 +501,10 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 PairOfflineHint = "[Hinweis] Pairing funktioniert mit verbundenem Server.",
                 PairAssist = "Befehl",
                 Send = "Senden",
-                ChatPlaceholder = "Nachricht oder /mcremote pair NNN-NNN"
+                ChatPlaceholder = "Nachricht oder /mcremote pair NNN-NNN",
+                TouchOn = "Touch:EIN",
+                TouchOff = "Touch:AUS",
+                TouchFly = "Fliegen"
             },
             // Nl
             new LocaleStrings
@@ -535,7 +559,10 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 PairOfflineHint = "[Tip] Pairing werkt als je verbonden bent met de server.",
                 PairAssist = "Commando",
                 Send = "Stuur",
-                ChatPlaceholder = "Bericht of /mcremote pair NNN-NNN"
+                ChatPlaceholder = "Bericht of /mcremote pair NNN-NNN",
+                TouchOn = "Touch:AAN",
+                TouchOff = "Touch:UIT",
+                TouchFly = "Vliegen"
             },
             // Sv
             new LocaleStrings
@@ -590,7 +617,10 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 PairOfflineHint = "[Tips] Pairing fungerar när du är ansluten till servern.",
                 PairAssist = "Kommando",
                 Send = "Skicka",
-                ChatPlaceholder = "Meddelande eller /mcremote pair NNN-NNN"
+                ChatPlaceholder = "Meddelande eller /mcremote pair NNN-NNN",
+                TouchOn = "Touch:PÅ",
+                TouchOff = "Touch:AV",
+                TouchFly = "Flyg"
             },
             // PtBr
             new LocaleStrings
@@ -645,7 +675,10 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 PairOfflineHint = "[Dica] O pairing funciona quando conectado ao servidor.",
                 PairAssist = "Comando",
                 Send = "Enviar",
-                ChatPlaceholder = "Mensagem ou /mcremote pair NNN-NNN"
+                ChatPlaceholder = "Mensagem ou /mcremote pair NNN-NNN",
+                TouchOn = "Toque:ON",
+                TouchOff = "Toque:OFF",
+                TouchFly = "Voar"
             },
             // ZhTw (using glyphs verified in bundled NotoSansJP-Subset.ttf)
             new LocaleStrings
@@ -700,7 +733,10 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 PairOfflineHint = "[提示] 連線到同步伺服器後才能核准配對。",
                 PairAssist = "輸入輔助",
                 Send = "傳送",
-                ChatPlaceholder = "訊息 或 /mcremote pair NNN-NNN"
+                ChatPlaceholder = "訊息 或 /mcremote pair NNN-NNN",
+                TouchOn = "觸控:開",
+                TouchOff = "觸控:關",
+                TouchFly = "飛行"
             },
             // ZhCn (using glyphs verified in bundled NotoSansJP-Subset.ttf)
             new LocaleStrings
@@ -755,7 +791,10 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 PairOfflineHint = "[提示] 连接到同步服务器后才能批准配对。",
                 PairAssist = "输入辅助",
                 Send = "发送",
-                ChatPlaceholder = "消息 或 /mcremote pair NNN-NNN"
+                ChatPlaceholder = "消息 或 /mcremote pair NNN-NNN",
+                TouchOn = "触控:开",
+                TouchOff = "触控:关",
+                TouchFly = "飞行"
             }
         };
 
@@ -973,6 +1012,12 @@ namespace Code2Create.UnitySandbox.LocalDemo
         internal static string PairAssistButton(DemoLanguage lang) => Get(lang).PairAssist;
         internal static string SendButton(DemoLanguage lang) => Get(lang).Send;
         internal static string ChatPlaceholder(DemoLanguage lang) => Get(lang).ChatPlaceholder;
+        internal static string TouchToggleButton(DemoLanguage lang, bool enabled)
+        {
+            var s = Get(lang);
+            return enabled ? s.TouchOn : s.TouchOff;
+        }
+        internal static string TouchFlyButton(DemoLanguage lang) => Get(lang).TouchFly;
 
         internal static IEnumerable<string> EnumerateAllStringsForValidation()
         {
@@ -1030,6 +1075,9 @@ namespace Code2Create.UnitySandbox.LocalDemo
                 yield return PairAssistButton(lang);
                 yield return SendButton(lang);
                 yield return ChatPlaceholder(lang);
+                yield return TouchToggleButton(lang, true);
+                yield return TouchToggleButton(lang, false);
+                yield return TouchFlyButton(lang);
             }
         }
     }
